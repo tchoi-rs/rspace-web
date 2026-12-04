@@ -3,8 +3,9 @@ import MockAdapter from "axios-mock-adapter";
 import type React from "react";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import axios from "@/common/axios";
-import Omero, { getOrder, getOrderBy } from "../../omero/Omero";
-import { OMERO_DATA_TYPE_PROJECTS, OMERO_DATA_TYPE_SCREENS } from "../../omero/OmeroClient";
+import Omero, { doesOmeroItemHaveMatchingValue, getOrder, getOrderBy } from "../../omero/Omero";
+import { getDatasets, getOmeroData, OMERO_DATA_TYPE_PROJECTS, OMERO_DATA_TYPE_SCREENS } from "../../omero/OmeroClient";
+import type { OmeroItem } from "../../omero/OmeroTypes";
 import { Order } from "../Enums";
 import AcquisitionsForPlate422 from "./json/acquisitionForPlate422.json";
 import AcquisitionsForPlate2551 from "./json/acquisitionsForPlate2551.json";
@@ -50,7 +51,7 @@ vi.mock("../../omero/OmeroClient", async () => {
     OMERO_DATA_TYPE_ALL,
     OMERO_DATA_TYPE_PROJECTS,
     OMERO_DATA_TYPE_SCREENS,
-    getOmeroData: async (dataTypeChoice: string) => {
+    getOmeroData: vi.fn(async (dataTypeChoice: string) => {
       if (dataTypeChoice === OMERO_DATA_TYPE_PROJECTS) {
         return ProjectsList.data;
       }
@@ -58,8 +59,8 @@ vi.mock("../../omero/OmeroClient", async () => {
         return ScreensList.data;
       }
       return ProjectsAndScreensList.data;
-    },
-    getDatasets: async () => DataSetsForProject51.data,
+    }),
+    getDatasets: vi.fn(async () => DataSetsForProject51.data),
     getImages: async () => ThumbnailsForDS51.data,
     getPlates: async (id: number) => (id === 3 ? PlatesForScreen3.data : PlatesForScreen102.data),
     getPlateAcquisitions: async (id: number) =>
@@ -753,4 +754,52 @@ describe("Renders page with results data", () => {
 
     expect(screen.getAllByTestId("project_fetch_details_101")[0]).toBeInTheDocument();
   }, 9999);
+
+  test("keeps working when a child request returns an empty list", async () => {
+    vi.mocked(getDatasets).mockResolvedValueOnce([]);
+    await setUpProjectsAsData();
+    await findFirstByText("idr0021-lawo-pericentriolarmaterial/experimentA", undefined, {
+      timeout: 5500,
+    });
+
+    fireEvent.click(getFirstByTestId("project_fetch_childrenLink_51"));
+
+    await waitForLoadingToFinish();
+    expect(getFirstByTestId("project_name_display_51")).toBeInTheDocument();
+  }, 9999);
+
+  test("shows an error for an unexpected HTTP status", async () => {
+    vi.mocked(getOmeroData).mockRejectedValueOnce({
+      message: "Request failed with status code 500",
+      response: { status: 500, data: "Server error" },
+    });
+
+    getWrapper({ omero_web_url: "http://localhost:8080" });
+
+    expect(await screen.findByText("common:integrationErrors.title")).toBeInTheDocument();
+    expect(await screen.findByText("common:integrationErrors.unknownRelogin")).toBeInTheDocument();
+    expect(screen.queryByText("workspace:tinymce.omero.loadingData")).not.toBeInTheDocument();
+  });
+
+  test("filters explicit metadata without traversing a thumbnail DOM node", () => {
+    const imageSrc = document.createElement("img");
+    Object.defineProperty(imageSrc, "cycle", { value: imageSrc, enumerable: true });
+    const item = {
+      name: "Selected image",
+      type: "image",
+      description: "Microscopy metadata",
+      firstDescription: "Study description",
+      parentName: "Dataset A",
+      parentType: "dataset",
+      omeroConnectionKey: "omero-1",
+      paths: ["/dataset/Dataset A/1"],
+      dataDescriptionArray: ["Channel: GFP"],
+      displayImageData: ["Dimensions: 512 × 512"],
+      samplesUrls: [],
+      imageSrc,
+    } as unknown as OmeroItem;
+
+    expect(doesOmeroItemHaveMatchingValue(item, "GFP")).toBe(true);
+    expect(doesOmeroItemHaveMatchingValue(item, "absent value")).toBe(false);
+  });
 });

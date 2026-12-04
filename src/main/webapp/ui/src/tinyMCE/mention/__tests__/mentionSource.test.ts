@@ -36,10 +36,12 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 type ServerUser = { firstName: string; lastName: string; username: string };
 type SuccessCb = (data: { data: Array<ServerUser> | null }) => void;
 type GetCall = { url: string; params: Record<string, unknown>; respond: SuccessCb; fail: () => void };
+type PostCall = { url: string; params: Record<string, unknown> };
 type MentionSource = (query: string, process: (items: unknown) => void, delimiter: string) => void;
 type Mentions = {
   source: MentionSource;
   highlighter: (this: { query: string }, text: string) => string;
+  insert: (item: { username: string; role: string }) => void;
 };
 
 type DomNode = {
@@ -86,12 +88,16 @@ const mkElement = (children: DomNode[]): DomNode => {
 };
 
 /** Loads the config into a sandbox modelling the editor body, spans, siblings and caret. */
-function load(opts: string | null | LoadOptions): { mentions: Mentions; getCalls: GetCall[] } {
+function load(opts: string | null | LoadOptions): { mentions: Mentions; getCalls: GetCall[]; postCalls: PostCall[] } {
   const o: LoadOptions = typeof opts === "object" && opts !== null ? opts : { activeText: opts };
   const getCalls: GetCall[] = [];
-  const jq = vi.fn((_sel: string) => ({ text: () => "SD2838" })) as unknown as {
+  const postCalls: PostCall[] = [];
+  const jq = vi.fn((sel: string) => ({
+    text: () => (sel === "#recordNameInHeader" ? "Notes & <draft>=1" : "SD2838"),
+  })) as unknown as {
     (sel: string): { text: () => string };
     get: (url: string, params: Record<string, unknown>, cb: SuccessCb) => { fail: (cb: () => void) => void };
+    post: (url: string, params: Record<string, unknown>) => { fail: (cb: () => void) => void };
   };
   jq.get = (url, params, cb) => {
     const call: GetCall = { url, params, respond: cb, fail: () => {} };
@@ -101,6 +107,10 @@ function load(opts: string | null | LoadOptions): { mentions: Mentions; getCalls
         call.fail = failCb;
       },
     };
+  };
+  jq.post = (url, params) => {
+    postCalls.push({ url, params });
+    return { fail: () => {} };
   };
 
   const active: DomNode | null = o.activeText !== null ? mkNode(o.activeText) : null;
@@ -148,7 +158,7 @@ function load(opts: string | null | LoadOptions): { mentions: Mentions; getCalls
   );
   runInNewContext(src, sandbox);
   const setup = sandbox.tinymcesetup as { mentions: Mentions };
-  return { mentions: setup.mentions, getCalls };
+  return { mentions: setup.mentions, getCalls, postCalls };
 }
 
 const aUser = (username: string): ServerUser => ({
@@ -325,5 +335,23 @@ describe("RSDEV-992 highlighter", () => {
   it("still wraps case-insensitive matches of a non-empty query", () => {
     const { mentions } = load(null);
     expect(mentions.highlighter.call({ query: "ro" }, "Rob")).toBe("<strong>Ro</strong>b");
+  });
+});
+
+describe("TinyMCE mention requests encode message fields as parameters", () => {
+  it("passes record titles and usernames in a parameter object", () => {
+    const { mentions, postCalls } = load(null);
+    mentions.insert({ username: "researcher&guest@example.test", role: "ROLE_USER" });
+
+    expect(postCalls).toHaveLength(1);
+    expect(postCalls[0].url).toBe("/messaging/ajax/createMention");
+    expect(postCalls[0].params).toEqual({
+      userRole: "ROLE_USER",
+      recipientnames: "researcher&guest@example.test",
+      messageType: "SIMPLE_MESSAGE",
+      optionalMessage: expect.stringContaining("Notes & <draft>=1"),
+      targetFinderPolicy: "ALL",
+      recordId: "2838",
+    });
   });
 });

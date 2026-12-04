@@ -69,6 +69,20 @@ public class UserAppConfigManagerTest extends SpringTransactionalTest {
   }
 
   @Test
+  public void saveAndReturnSavedSetIdentifiesTheSetCreatedByThatCall() {
+    userAppCfgMgr.saveAppConfigElementSet(createValidPropertyMap(), null, false, u1, SLACK_APP);
+    Map<String, String> secondConfig = createValidPropertyMap();
+    secondConfig.put(SLACK_CHANNEL_NAME, SLACK_CHANNEL2);
+
+    AppConfigElementSet savedSet =
+        userAppCfgMgr.saveAppConfigElementSetAndReturnSavedSet(
+            secondConfig, null, false, u1, SLACK_APP);
+
+    assertNotNull(savedSet.getId());
+    assertEquals(SLACK_CHANNEL2, savedSet.findElementByPropertyName(SLACK_CHANNEL_NAME).getValue());
+  }
+
+  @Test
   public void testDeleteCfg() throws Exception {
     Map<String, String> props = createValidPropertyMap();
     UserAppConfig cfg = userAppCfgMgr.saveAppConfigElementSet(props, null, false, u1, SLACK_APP);

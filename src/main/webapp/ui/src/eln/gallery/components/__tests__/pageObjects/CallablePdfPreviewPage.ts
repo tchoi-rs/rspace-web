@@ -63,7 +63,25 @@ export class CallablePdfPreviewPage {
   }
 
   get firstPage(): Locator {
-    return css(".react-pdf__Page");
+    return css(".react-pdf__Page").first();
+  }
+
+  get renderedPageCount(): number {
+    return document.querySelectorAll(".react-pdf__Page").length;
+  }
+
+  get renderedCanvasCount(): number {
+    return document.querySelectorAll(".react-pdf__Page canvas").length;
+  }
+
+  get renderedPageNumbers(): Array<number> {
+    return [...document.querySelectorAll<HTMLElement>("[data-pdf-page-number]")]
+      .filter((placeholder) => placeholder.querySelector(".react-pdf__Page"))
+      .map((placeholder) => Number(placeholder.dataset.pdfPageNumber));
+  }
+
+  canvasForPage(pageNumber: number): Locator {
+    return css(`[data-pdf-page-number="${pageNumber}"] .react-pdf__Page canvas`);
   }
 
   /** Locator for the pdf.js load-error text displayed inside the dialog. */
@@ -129,6 +147,15 @@ export class CallablePdfPreviewPage {
 
   async clickClose(): Promise<void> {
     await this.closeButton.click();
+  }
+
+  async scrollToPage(pageNumber: number): Promise<void> {
+    const placeholder = document.querySelector<HTMLElement>(`[data-pdf-page-number="${pageNumber}"]`);
+    if (!placeholder) throw new Error(`PDF page ${pageNumber} has no placeholder`);
+    placeholder.scrollIntoView({ block: "center" });
+    await new Promise<void>((resolve) => {
+      requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+    });
   }
 
   async pressEscape(): Promise<void> {

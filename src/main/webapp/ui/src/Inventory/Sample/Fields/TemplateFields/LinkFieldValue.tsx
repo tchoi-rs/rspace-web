@@ -5,7 +5,7 @@ import Stack from "@mui/material/Stack";
 import Typography from "@mui/material/Typography";
 import { observer } from "mobx-react-lite";
 import type React from "react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import IconButtonWithTooltip from "../../../../components/IconButtonWithTooltip";
 import type { Field, FieldLink } from "../../../../stores/definitions/Field";
@@ -70,6 +70,12 @@ function LinkFieldValue({
   const [stagedRelationType, setStagedRelationType] = useState<string>(committedRelationType);
   const [stagedTargetGlobalId, setStagedTargetGlobalId] = useState<string>(committedTargetGlobalId);
   const [stagedVersionPin, setStagedVersionPin] = useState<number | null>(committedVersionPin);
+  const checkGeneration = useRef(0);
+
+  const invalidatePendingCheck = (): void => {
+    checkGeneration.current += 1;
+    setCheckingTarget(false);
+  };
 
   // A no-access committed target cannot be version-pinned, so the clock stays
   // greyed while editing it. Keyed on the committed target and only fetched
@@ -79,6 +85,7 @@ function LinkFieldValue({
   const committedNoAccess = committedSummary?.readable === false;
 
   const setStagedTarget = (targetGlobalId: string): void => {
+    invalidatePendingCheck();
     setTargetExistenceError(null);
     setStagedTargetGlobalId(targetGlobalId);
     // a version pin belongs to a specific target, so retargeting reverts to Latest
@@ -89,10 +96,19 @@ function LinkFieldValue({
 
   // re-sync staged state when the committed link changes (record switch, post-save round-trip)
   useEffect(() => {
+    checkGeneration.current += 1;
+    setCheckingTarget(false);
     setStagedRelationType(committedRelationType);
     setStagedTargetGlobalId(committedTargetGlobalId);
     setStagedVersionPin(committedVersionPin);
   }, [committedRelationType, committedTargetGlobalId, committedVersionPin]);
+
+  useEffect(
+    () => () => {
+      checkGeneration.current += 1;
+    },
+    [],
+  );
 
   const changed =
     stagedRelationType !== committedRelationType ||
@@ -127,6 +143,8 @@ function LinkFieldValue({
     changed && !bothEmpty && !bothSet ? t("sample.fields.linkFieldValue.selectBothBeforeApplying") : "";
 
   const apply = async (): Promise<void> => {
+    const generation = checkGeneration.current + 1;
+    checkGeneration.current = generation;
     const nextLink: FieldLink | null = bothEmpty
       ? null
       : {
@@ -139,6 +157,7 @@ function LinkFieldValue({
     if (nextLink && nextLink.targetGlobalId !== committedTargetGlobalId) {
       setCheckingTarget(true);
       const exists = await checkLinkTargetExists(nextLink.targetGlobalId);
+      if (generation !== checkGeneration.current) return;
       setCheckingTarget(false);
       if (!exists) {
         setTargetExistenceError(
@@ -156,6 +175,7 @@ function LinkFieldValue({
   };
 
   const discard = (): void => {
+    invalidatePendingCheck();
     setTargetExistenceError(null);
     setStagedRelationType(committedRelationType);
     setStagedTargetGlobalId(committedTargetGlobalId);
@@ -207,7 +227,11 @@ function LinkFieldValue({
       )}
       <LinkEditor
         relationType={stagedRelationType}
-        onRelationTypeChange={(value) => setStagedRelationType(value)}
+        onRelationTypeChange={(value) => {
+          invalidatePendingCheck();
+          setTargetExistenceError(null);
+          setStagedRelationType(value);
+        }}
         relationOptions={relationOptions}
         relationFreeSolo={false}
         relationLabel={t("fields.extraFields.fields.relationType")}
@@ -222,7 +246,11 @@ function LinkFieldValue({
         }
         validationMessage={validationMessage}
         versionPin={stagedVersionPin}
-        onVersionPinChange={(pin) => setStagedVersionPin(pin)}
+        onVersionPinChange={(pin) => {
+          invalidatePendingCheck();
+          setTargetExistenceError(null);
+          setStagedVersionPin(pin);
+        }}
         canPinVersion={
           stagedTargetGlobalId !== "" &&
           targetValidity.ok &&

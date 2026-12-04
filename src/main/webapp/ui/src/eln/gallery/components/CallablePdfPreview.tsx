@@ -1,7 +1,6 @@
 import React from "react";
 import { useTranslation } from "react-i18next";
 import { Document, Page, pdfjs } from "react-pdf";
-import { incrementForever, take } from "../../../util/iterators";
 import "react-pdf/dist/Page/TextLayer.css";
 import "react-pdf/dist/Page/AnnotationLayer.css";
 import ZoomInIcon from "@mui/icons-material/ZoomIn";
@@ -31,6 +30,14 @@ pdfjs.GlobalWorkerOptions.workerSrc = new URL("pdfjs-dist/build/pdf.worker.min.m
 
 const PdfPreviewContext = React.createContext((_link: string) => {});
 
+const PDF_PAGE_OVERSCAN = 2;
+
+export function mountedPdfPageNumbers(numPages: number, visiblePage: number): Array<number> {
+  const firstPage = Math.max(1, visiblePage - PDF_PAGE_OVERSCAN);
+  const lastPage = Math.min(numPages, visiblePage + PDF_PAGE_OVERSCAN);
+  return Array.from({ length: Math.max(0, lastPage - firstPage + 1) }, (_, index) => firstPage + index);
+}
+
 /**
  * Use the callable PDF preview component to display a PDF in a dialog.
  */
@@ -57,18 +64,43 @@ export function usePdfPreview(): {
 export function CallablePdfPreview({ children }: { children: React.ReactNode }): React.ReactNode {
   const [pdfPreviewOpen, setPdfPreviewOpen] = React.useState<null | string>(null);
   const [numPages, setNumPages] = React.useState<number>(0);
+  const [visiblePage, setVisiblePage] = React.useState(1);
   const [scale, setScale] = React.useState(1);
+  const scrollContainerRef = React.useRef<HTMLDivElement>(null);
+  const pagePlaceholders = React.useRef(new Map<number, HTMLDivElement>());
   const { t } = useTranslation(["gallery", "common"]);
 
   React.useEffect(() => {
     if (!pdfPreviewOpen) {
       setNumPages(0);
+      setVisiblePage(1);
       setScale(1);
       return;
     }
     setNumPages(0);
+    setVisiblePage(1);
     setScale(1);
+    pagePlaceholders.current.clear();
   }, [pdfPreviewOpen]);
+
+  React.useEffect(() => {
+    const root = scrollContainerRef.current;
+    if (!root || numPages === 0 || typeof IntersectionObserver === "undefined") return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const mostVisible = entries
+          .filter(({ isIntersecting }) => isIntersecting)
+          .toSorted((a, b) => b.intersectionRatio - a.intersectionRatio)[0];
+        const pageNumber = Number((mostVisible?.target as HTMLElement | undefined)?.dataset.pdfPageNumber);
+        if (Number.isInteger(pageNumber)) setVisiblePage(pageNumber);
+      },
+      { root, threshold: [0, 0.25, 0.5, 0.75, 1] },
+    );
+    pagePlaceholders.current.forEach((element) => {
+      observer.observe(element);
+    });
+    return () => observer.disconnect();
+  }, [numPages]);
 
   function onDocumentLoadSuccess({ numPages: nextNumPages }: { numPages: number }): void {
     setNumPages(nextNumPages);
@@ -92,11 +124,21 @@ export function CallablePdfPreview({ children }: { children: React.ReactNode }):
           }}
           aria-label={t("callablePdfPreview.title")}
         >
-          <DialogContent tabIndex={0} sx={{ overflowY: "auto" }}>
+          <DialogContent ref={scrollContainerRef} tabIndex={0} sx={{ overflowY: "auto" }}>
             <Document file={pdfPreviewOpen} onLoadSuccess={onDocumentLoadSuccess}>
-              {[...take(incrementForever(), numPages)].map((index) => (
-                <Box key={`page_${index + 1}`}>
-                  <Page pageNumber={index + 1} width={550} scale={scale} />
+              {Array.from({ length: numPages }, (_, index) => index + 1).map((pageNumber) => (
+                <Box
+                  key={`page_${pageNumber}`}
+                  data-pdf-page-number={pageNumber}
+                  ref={(element: HTMLDivElement | null) => {
+                    if (element) pagePlaceholders.current.set(pageNumber, element);
+                    else pagePlaceholders.current.delete(pageNumber);
+                  }}
+                  sx={{ minHeight: `${Math.round(550 * scale * Math.SQRT2)}px` }}
+                >
+                  {mountedPdfPageNumbers(numPages, visiblePage).includes(pageNumber) && (
+                    <Page pageNumber={pageNumber} width={550} scale={scale} />
+                  )}
                 </Box>
               ))}
             </Document>

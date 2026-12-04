@@ -6,7 +6,6 @@ import static com.researchspace.model.dto.IntegrationInfo.getAppNameFromIntegrat
 import com.researchspace.dao.UserConnectionDao;
 import com.researchspace.model.User;
 import com.researchspace.model.apps.AppConfigElementSet;
-import com.researchspace.model.apps.UserAppConfig;
 import com.researchspace.model.oauth.UserConnection;
 import com.researchspace.model.oauth.UserConnectionId;
 import com.researchspace.service.UserAppConfigManager;
@@ -96,15 +95,10 @@ public class UserConnectionManagerImpl extends GenericManagerImpl<UserConnection
       String secret,
       boolean trustedOrigin,
       User user) {
-    UserAppConfig cfg =
-        userAppConfigManager.saveAppConfigElementSet(
+    AppConfigElementSet savedSet =
+        userAppConfigManager.saveAppConfigElementSetAndReturnSavedSet(
             settings, null, trustedOrigin, user, getAppNameFromIntegrationName(providerName));
-    // set ids only increase, so the new set has the highest
-    long setId =
-        cfg.getAppConfigElementSets().stream()
-            .mapToLong(AppConfigElementSet::getId)
-            .max()
-            .orElseThrow();
+    long setId = savedSet.getId();
     UserConnection connection =
         new UserConnection(
             new UserConnectionId(user.getUsername(), providerName, String.valueOf(setId)),

@@ -197,12 +197,17 @@ describe("RaidIntegrationCard", () => {
   describe("Add server", () => {
     test("Clicking Add menu item calls saveAppOptions and adds server.", async () => {
       mockSaveAppOptions.mockResolvedValue({
-        credentials: {
-          authenticatedServers: [
-            { alias: "srvA", url: "https://a.example", authenticated: false, optionsId: "1" },
-            { alias: "srvB", url: "https://b.example", authenticated: false, optionsId: "2" },
-          ],
+        state: {
+          mode: "DISABLED",
+          credentials: {
+            configuredServers: [],
+            authenticatedServers: [
+              { alias: "srvA", url: "https://a.example", authenticated: false, optionsId: "1" },
+              { alias: "srvB", url: "https://b.example", authenticated: false, optionsId: "2" },
+            ],
+          },
         },
+        savedOptionsId: "2",
       });
       renderWithProviders({
         mode: "DISABLED",
@@ -334,6 +339,27 @@ describe("RaidIntegrationCard", () => {
       await waitFor(() => {
         expect(mockDeleteAppOptions).toHaveBeenCalledWith("RAID", "1");
       });
+    });
+
+    test("deletes by optionsId when two servers have the same alias", async () => {
+      mockDeleteAppOptions.mockResolvedValue({});
+      renderWithProviders({
+        mode: "DISABLED",
+        credentials: {
+          configuredServers: [{ alias: "shared", url: "https://first.example" }],
+          authenticatedServers: [
+            { alias: "shared", url: "https://first.example", authenticated: false, optionsId: "1" },
+            { alias: "shared", url: "https://second.example", authenticated: false, optionsId: "2" },
+          ],
+        },
+      });
+
+      await userEvent.click(openCard());
+      await userEvent.click(screen.getAllByRole("button", { name: "common:actions.delete" })[1]);
+
+      await waitFor(() => expect(mockDeleteAppOptions).toHaveBeenCalledWith("RAID", "2"));
+      expect(screen.getByRole("link", { name: "https://first.example" })).toBeVisible();
+      expect(screen.queryByRole("link", { name: "https://second.example" })).not.toBeInTheDocument();
     });
   });
 });

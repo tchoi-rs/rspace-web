@@ -1,6 +1,7 @@
 package com.researchspace.model.dto;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
+import com.fasterxml.jackson.annotation.JsonInclude;
 import java.io.Serializable;
 import java.util.HashMap;
 import java.util.Locale;
@@ -56,6 +57,10 @@ public class IntegrationInfo implements Serializable {
    * values within the set
    */
   private Map<String, Object> options = new HashMap<>();
+
+  /** ID created or updated by the save request that returned this DTO, when applicable. */
+  @JsonInclude(JsonInclude.Include.NON_NULL)
+  private String savedOptionsId;
 
   /**
    * Check whether the App has any options set up. For configurable applications (e.g. Github,

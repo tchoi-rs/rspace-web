@@ -5,7 +5,7 @@ import Select from "@mui/material/Select";
 import TextField from "@mui/material/TextField";
 import { pick } from "es-toolkit";
 import type React from "react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import FormField from "../../../../components/Inputs/FormField";
 import type { ExtraField, ExtraFieldType } from "../../../../stores/definitions/ExtraField";
@@ -20,7 +20,8 @@ import useLinkTargetSummary from "../Link/useLinkTargetSummary";
 
 type UpdateFieldArgs = {
   extraField: ExtraField;
-  index: number;
+  /** @deprecated Deletion resolves the field by object identity. */
+  index?: number;
   record: InventoryRecord;
 };
 
@@ -52,7 +53,7 @@ function linkStateFromExtraField(extraField: ExtraField): LinkState {
     : emptyLinkState();
 }
 
-export default function UpdateField({ extraField, index, record }: UpdateFieldArgs): React.ReactNode {
+export default function UpdateField({ extraField, record }: UpdateFieldArgs): React.ReactNode {
   const { t } = useTranslation(["inventory", "common"]);
   const [fieldState, setFieldState] = useState<{
     name: string;
@@ -63,6 +64,12 @@ export default function UpdateField({ extraField, index, record }: UpdateFieldAr
   // set when Apply finds the typed target does not resolve on the server
   const [targetExistenceError, setTargetExistenceError] = useState<string | null>(null);
   const [checkingTarget, setCheckingTarget] = useState(false);
+  const checkGeneration = useRef(0);
+
+  const invalidatePendingCheck = () => {
+    checkGeneration.current += 1;
+    setCheckingTarget(false);
+  };
 
   useEffect(() => {
     if (extraField) {
@@ -73,6 +80,13 @@ export default function UpdateField({ extraField, index, record }: UpdateFieldAr
       setLinkState(linkStateFromExtraField(extraField));
     }
   }, [extraField]);
+
+  useEffect(
+    () => () => {
+      checkGeneration.current += 1;
+    },
+    [],
+  );
 
   // Mid-edit values (name, type, and the link payload) live only in this editor and are
   // committed on Apply, keeping the model's pre-edit state intact for Cancel. The
@@ -129,6 +143,7 @@ export default function UpdateField({ extraField, index, record }: UpdateFieldAr
     (fieldState.name !== extraField.name || fieldState.type !== extraField.type || linkChanged);
 
   const handleNameChange = ({ target: { value } }: { target: { value: string } }) => {
+    invalidatePendingCheck();
     setFieldState({
       ...fieldState,
       name: value,
@@ -150,6 +165,7 @@ export default function UpdateField({ extraField, index, record }: UpdateFieldAr
   };
 
   const handleTypeChange = ({ target: { value } }: { target: { value: string } }) => {
+    invalidatePendingCheck();
     setFieldState({
       ...fieldState,
       type: value as ExtraFieldType,
@@ -165,6 +181,7 @@ export default function UpdateField({ extraField, index, record }: UpdateFieldAr
 
   // single handler for picks, typed edits, and clearing; globalId/name are "" when cleared
   const handleTargetChange = (globalId: string, name: string) => {
+    invalidatePendingCheck();
     setTargetExistenceError(null);
     setLinkState({
       ...linkState,
@@ -175,12 +192,15 @@ export default function UpdateField({ extraField, index, record }: UpdateFieldAr
   };
 
   const update = async () => {
+    const generation = checkGeneration.current + 1;
+    checkGeneration.current = generation;
     if (fieldState.type === "Link") {
       // a structurally-valid Global ID must also resolve to a real, readable
       // record; check (re)targeted links against the server before committing
       if (linkState.targetGlobalId !== initialLink.targetGlobalId) {
         setCheckingTarget(true);
         const exists = await checkLinkTargetExists(linkState.targetGlobalId);
+        if (generation !== checkGeneration.current) return;
         setCheckingTarget(false);
         if (!exists) {
           setTargetExistenceError(t("fields.extraFields.link.targetNotFound", { globalId: linkState.targetGlobalId }));
@@ -206,8 +226,17 @@ export default function UpdateField({ extraField, index, record }: UpdateFieldAr
   };
 
   const discardChanges = () => {
+    invalidatePendingCheck();
     extraField.setInvalidInput(false);
     record.updateExtraField(extraField.name, pick(extraField, ["name", "type"]));
+  };
+
+  const discardNewField = () => {
+    invalidatePendingCheck();
+    const actualIndex = record.extraFields.indexOf(extraField);
+    if (actualIndex !== -1) {
+      record.removeExtraField(null, actualIndex);
+    }
   };
 
   if (!extraField) return null;
@@ -263,7 +292,11 @@ export default function UpdateField({ extraField, index, record }: UpdateFieldAr
         <Grid size={12}>
           <LinkEditor
             relationType={linkState.relationType}
-            onRelationTypeChange={(value) => setLinkState({ ...linkState, relationType: value })}
+            onRelationTypeChange={(value) => {
+              invalidatePendingCheck();
+              setTargetExistenceError(null);
+              setLinkState({ ...linkState, relationType: value });
+            }}
             relationOptions={[...DATACITE_RELATION_TYPES]}
             relationFreeSolo
             relationLabel={t("fields.extraFields.fields.relationType")}
@@ -278,7 +311,11 @@ export default function UpdateField({ extraField, index, record }: UpdateFieldAr
               (showTargetError ? targetValidity.reason : t("fields.extraFields.link.targetHelper"))
             }
             versionPin={linkState.versionPin}
-            onVersionPinChange={(versionPin) => setLinkState({ ...linkState, versionPin })}
+            onVersionPinChange={(versionPin) => {
+              invalidatePendingCheck();
+              setTargetExistenceError(null);
+              setLinkState({ ...linkState, versionPin });
+            }}
             canPinVersion={
               linkState.targetGlobalId !== "" &&
               targetValidity.ok &&
@@ -308,7 +345,7 @@ export default function UpdateField({ extraField, index, record }: UpdateFieldAr
           disableElevation
           variant="text"
           aria-label={t("fields.extraFields.updateField.cancelLabel")}
-          onClick={() => (extraField.initial ? record.removeExtraField(null, index) : discardChanges())}
+          onClick={() => (extraField.initial ? discardNewField() : discardChanges())}
           data-test-id={"DiscardOrCancelButton"}
         >
           {extraField.initial ? t("fields.extraFields.updateField.discard") : t("common:actions.cancel")}

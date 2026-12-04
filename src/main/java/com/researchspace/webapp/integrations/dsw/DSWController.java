@@ -1,22 +1,28 @@
 package com.researchspace.webapp.integrations.dsw;
 
+import static com.researchspace.service.IntegrationsHandler.DSW_APP_NAME;
+
 import com.fasterxml.jackson.databind.JsonNode;
 import com.researchspace.core.util.JacksonUtil;
 import com.researchspace.model.User;
 import com.researchspace.model.apps.AppConfigElementSet;
 import com.researchspace.model.apps.UserAppConfig;
+import com.researchspace.model.dto.IntegrationInfo;
 import com.researchspace.model.field.ErrorList;
+import com.researchspace.service.IntegrationsHandler;
 import com.researchspace.service.MessageSourceUtils;
 import com.researchspace.service.UserAppConfigManager;
 import com.researchspace.service.UserManager;
 import com.researchspace.webapp.controller.AjaxReturnObject;
 import com.researchspace.webapp.integrations.dsw.exception.DSWProjectRetrievalException;
+import java.io.IOException;
 import java.net.MalformedURLException;
 import java.net.URISyntaxException;
 import java.util.List;
 import java.util.stream.Collectors;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Controller;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -35,6 +41,7 @@ public class DSWController {
   private final DSWClient dswClient;
   private final UserManager userManager;
   private final UserAppConfigManager userAppConfigMgr;
+  private final IntegrationsHandler integrationsHandler;
   private @Autowired MessageSourceUtils messages;
 
   private static String MSG_PROJECT_ERROR = "Error retrieving DSW project";
@@ -45,16 +52,23 @@ public class DSWController {
 
   @Autowired
   public DSWController(
-      DSWClient dswClient, UserManager userManager, UserAppConfigManager userAppConfigManager) {
+      DSWClient dswClient,
+      UserManager userManager,
+      UserAppConfigManager userAppConfigManager,
+      IntegrationsHandler integrationsHandler) {
     this.dswClient = dswClient;
     this.userManager = userManager;
     this.userAppConfigMgr = userAppConfigManager;
+    this.integrationsHandler = integrationsHandler;
   }
 
   @GetMapping("/currentUser")
   @ResponseBody
   public ResponseEntity<JsonNode> currentUsers(@RequestParam() String serverAlias) {
     User user = userManager.getAuthenticatedUserInSession();
+    if (!isAvailableAndEnabled(user)) {
+      return ResponseEntity.status(HttpStatus.FORBIDDEN).body(null);
+    }
     try {
       AppConfigElementSet cfg = getConfigForServer(user, serverAlias);
       return ResponseEntity.ok().body(dswClient.currentUser(serverAlias, cfg));
@@ -71,11 +85,14 @@ public class DSWController {
   public AjaxReturnObject<JsonNode> listDSWPlans(@RequestParam() String serverAlias)
       throws URISyntaxException {
     User user = userManager.getAuthenticatedUserInSession();
+    if (!isAvailableAndEnabled(user)) {
+      return unavailableResponse();
+    }
     try {
       AppConfigElementSet cfg = getConfigForServer(user, serverAlias);
       JsonNode plans = dswClient.getProjectsForCurrentUserJson(serverAlias, cfg);
       return new AjaxReturnObject<>(plans, null);
-    } catch (MalformedURLException | ResourceAccessException e) {
+    } catch (MalformedURLException | ResourceAccessException | IllegalArgumentException e) {
       log.warn(MSG_PROJECTS_ERROR_URL, e);
       return new AjaxReturnObject<>(
           null, ErrorList.of(messages.getMessage("apps.dsw.errors.serverUrl")));
@@ -93,9 +110,11 @@ public class DSWController {
   @PostMapping("/importPlan")
   @ResponseBody
   public AjaxReturnObject<JsonNode> importPlan(
-      @RequestParam() String serverAlias, @RequestParam() String planUuid)
-      throws URISyntaxException, MalformedURLException {
+      @RequestParam() String serverAlias, @RequestParam() String planUuid) {
     User user = userManager.getAuthenticatedUserInSession();
+    if (!isAvailableAndEnabled(user)) {
+      return unavailableResponse();
+    }
     try {
       AppConfigElementSet cfg = getConfigForServer(user, serverAlias);
       JsonNode plan = dswClient.importPlan(serverAlias, cfg, planUuid);
@@ -104,7 +123,25 @@ public class DSWController {
       log.warn(MSG_PROJECT_ERROR, e);
       return new AjaxReturnObject<>(
           null, ErrorList.of(messages.getMessage("apps.dsw.errors.project")));
+    } catch (ResourceAccessException | IllegalArgumentException e) {
+      log.warn(MSG_PROJECTS_ERROR_URL, e);
+      return new AjaxReturnObject<>(
+          null, ErrorList.of(messages.getMessage("apps.dsw.errors.serverUrl")));
+    } catch (IOException | URISyntaxException e) {
+      log.warn(MSG_PROJECTS_ERROR_URL, e);
+      return new AjaxReturnObject<>(
+          null, ErrorList.of(messages.getMessage("apps.dsw.errors.serverUrl")));
     }
+  }
+
+  private boolean isAvailableAndEnabled(User user) {
+    IntegrationInfo integration = integrationsHandler.getIntegration(user, DSW_APP_NAME);
+    return integration != null && integration.isAvailable() && integration.isEnabled();
+  }
+
+  private AjaxReturnObject<JsonNode> unavailableResponse() {
+    return new AjaxReturnObject<>(
+        null, ErrorList.of(messages.getMessage("apps.dsw.errors.unavailable")));
   }
 
   protected AppConfigElementSet getConfigForServer(User user, String serverAlias)

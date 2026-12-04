@@ -3,6 +3,8 @@ package com.researchspace.webapp.controller;
 import static com.axiope.search.SearchConstants.ALL_SEARCH_OPTION;
 import static com.axiope.search.SearchConstants.RECORDS_SEARCH_OPTION;
 import static com.researchspace.core.testutil.CoreTestUtils.getRandomName;
+import static com.researchspace.core.util.RequestUtil.AJAX_REQUEST_HEADER_NAME;
+import static com.researchspace.core.util.RequestUtil.AJAX_REQUEST_TYPE;
 import static com.researchspace.core.util.TransformerUtils.toList;
 import static com.researchspace.testutils.SearchTestUtils.createSimpleNameSearchCfg;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -19,6 +21,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.MockitoAnnotations.openMocks;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.model;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -531,6 +534,7 @@ public class WorkspaceControllerMVCIT extends MVCTestBase {
     shareConfigCommand.setValues(new ShareConfigElement[] {existingAnonymousShareConfig});
     shareConfigCommand.setIdsToShare(new Long[] {gs.structuredDocument.getId()});
     shareConfigCommand.setPublish(true);
+    shareConfigCommand.setPublicationMode(ShareConfigCommand.PublicationMode.INTERNET);
     RSpaceTestUtils.logoutCurrUserAndLoginAs(piUser.getUsername(), TESTPASSWD);
     AjaxReturnObject<SharingResult> result =
         workspaceController.shareRecord(
@@ -545,6 +549,77 @@ public class WorkspaceControllerMVCIT extends MVCTestBase {
     if (!sharedWithAnonymous) {
       fail("publication must share record with anonymous user");
     }
+    assertTrue(getAnonymousShare(piUser).isPublishOnInternet());
+  }
+
+  @Test
+  public void publishRecordRequiresExplicitPublicationMode() throws Exception {
+    GroupSetUp gs = setUpDocumentGroupForPIUserAndShareRecord(false);
+    ShareConfigCommand command = new ShareConfigCommand();
+    command.setIdsToShare(new Long[] {gs.structuredDocument.getId()});
+    command.setValues(new ShareConfigElement[] {new ShareConfigElement()});
+    command.setPublish(true);
+    RSpaceTestUtils.logoutCurrUserAndLoginAs(piUser.getUsername(), TESTPASSWD);
+
+    AjaxReturnObject<SharingResult> result =
+        workspaceController.shareRecord(command, new MockPrincipal(piUser.getUsername()));
+
+    assertNull(result.getData());
+    assertTrue(result.getErrorMsg().hasErrorMessages());
+  }
+
+  @Test
+  public void publishRecordRejectsUnknownPublicationModeDuringJsonBinding() throws Exception {
+    mockMvc
+        .perform(
+            post("/workspace/ajax/shareRecord")
+                .principal(new MockPrincipal(piUser.getUsername()))
+                .header(AJAX_REQUEST_HEADER_NAME, AJAX_REQUEST_TYPE)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    """
+                    {
+                      "idsToShare": [1],
+                      "values": [{}],
+                      "publish": true,
+                      "publicationMode": "PUBLIC"
+                    }
+                    """))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.data").doesNotExist())
+        .andExpect(jsonPath("$.error.errorMessages").isNotEmpty());
+  }
+
+  @Test
+  public void publicationModeOverridesContradictoryLegacyBoolean() throws Exception {
+    GroupSetUp gs = setUpDocumentGroupForPIUserAndShareRecord(false);
+    ShareConfigElement element = new ShareConfigElement();
+    element.setPublishOnInternet(true);
+    ShareConfigCommand command = new ShareConfigCommand();
+    command.setIdsToShare(new Long[] {gs.structuredDocument.getId()});
+    command.setValues(new ShareConfigElement[] {element});
+    command.setPublish(true);
+    command.setPublicationMode(ShareConfigCommand.PublicationMode.LINK);
+    RSpaceTestUtils.logoutCurrUserAndLoginAs(piUser.getUsername(), TESTPASSWD);
+
+    AjaxReturnObject<SharingResult> result =
+        workspaceController.shareRecord(command, new MockPrincipal(piUser.getUsername()));
+
+    assertNotNull(result.getData());
+    assertFalse(getAnonymousShare(piUser).isPublishOnInternet());
+  }
+
+  private RecordGroupSharing getAnonymousShare(User user) {
+    return recShareMgr.getSharedRecordsForUser(user).stream()
+        .filter(
+            sharing ->
+                sharing
+                    .getSharee()
+                    .asUser()
+                    .getUsername()
+                    .equals(RecordGroupSharing.ANONYMOUS_USER))
+        .findFirst()
+        .orElseThrow();
   }
 
   private boolean userHasRecordSharedWithAnonymous(

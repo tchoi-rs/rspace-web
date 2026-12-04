@@ -1,5 +1,5 @@
 import { ThemeProvider } from "@mui/material/styles";
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { I18nextProvider } from "react-i18next";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -590,6 +590,31 @@ describe("LinkFieldValue", () => {
     const expected = t("fields.extraFields.link.targetNotFound", { globalId: "SS9999" });
     expect(expected).toContain("SS9999");
     expect(await screen.findByText(expected)).toBeInTheDocument();
+    expect(setAttributesDirty).not.toHaveBeenCalled();
+  });
+
+  it("does not commit a pending target check after Discard", async () => {
+    let resolveCheck: (exists: boolean) => void = () => {};
+    const pendingCheck = new Promise<boolean>((resolve) => {
+      resolveCheck = resolve;
+    });
+    mockCheckLinkTargetExists.mockReturnValueOnce(pendingCheck);
+    const user = userEvent.setup();
+    const setAttributesDirty = vi.fn();
+    const field = linkField({ setAttributesDirty });
+    renderField({ field, sourceGlobalId: "SA1", disabled: false, onChange: () => {} });
+
+    await user.type(screen.getByRole("textbox", { name: "inventory:fields.link.editor.targetGlobalId" }), "SA20");
+    await user.click(screen.getByRole("button", { name: "Open" }));
+    await user.click(screen.getByRole("option", { name: "References" }));
+    await user.click(screen.getByRole("button", { name: "inventory:sample.fields.linkFieldValue.applyLabel" }));
+    await user.click(screen.getByRole("button", { name: "inventory:sample.fields.linkFieldValue.discardLabel" }));
+
+    await act(async () => {
+      resolveCheck(true);
+      await pendingCheck;
+    });
+
     expect(setAttributesDirty).not.toHaveBeenCalled();
   });
 

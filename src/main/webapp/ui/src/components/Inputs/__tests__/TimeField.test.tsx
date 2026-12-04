@@ -1,7 +1,7 @@
 import { render, screen } from "@testing-library/react";
 import { describe, expect, test } from "vitest";
 
-import TimeField from "../TimeField";
+import TimeField, { isValidTimeFieldValue } from "../TimeField";
 
 describe("TimeField", () => {
   test("renders a Date value (as FieldModel supplies for time fields) without crashing", () => {
@@ -25,5 +25,13 @@ describe("TimeField", () => {
   test("shows the no-value label when disabled with no value", () => {
     render(<TimeField value="" onChange={() => {}} disabled />);
     expect(screen.getByText("common:values.none")).toBeInTheDocument();
+  });
+
+  test("validates formatted time values rather than coercing them to numbers", () => {
+    expect(isValidTimeFieldValue("12:34")).toBe(true);
+    expect(isValidTimeFieldValue("23:59")).toBe(true);
+    expect(isValidTimeFieldValue("24:00")).toBe(false);
+    expect(isValidTimeFieldValue("12:99")).toBe(false);
+    expect(isValidTimeFieldValue(null)).toBe(true);
   });
 });

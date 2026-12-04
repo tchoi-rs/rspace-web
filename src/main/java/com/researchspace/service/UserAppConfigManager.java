@@ -43,6 +43,20 @@ public interface UserAppConfigManager extends GenericManager<UserAppConfig, Long
       String expectedAppName);
 
   /**
+   * Saves or updates one configuration set and returns that exact set.
+   *
+   * <p>Use this when the caller must identify the configuration affected by this transaction;
+   * inferring it from all of a user's sets is unsafe when saves overlap.
+   */
+  @IgnoreInServiceLoggerAspct(ignoreAllRequestParams = true)
+  AppConfigElementSet saveAppConfigElementSetAndReturnSavedSet(
+      Map<String, String> appConfigSetData,
+      Long appConfigSetDataId,
+      boolean trustedOrigin,
+      User user,
+      String expectedAppName);
+
+  /**
    * Deletes an {@link AppConfigElementSet}
    *
    * @param appConfigElementSetId

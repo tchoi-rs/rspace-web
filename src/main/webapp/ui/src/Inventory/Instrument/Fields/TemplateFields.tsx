@@ -9,7 +9,7 @@ import RadioField from "../../../components/Inputs/RadioField";
 import ReferenceField from "../../../components/Inputs/ReferenceField";
 import StringField from "../../../components/Inputs/StringField";
 import TextField from "../../../components/Inputs/TextField";
-import TimeField from "../../../components/Inputs/TimeField";
+import TimeField, { isValidTimeFieldValue } from "../../../components/Inputs/TimeField";
 import UriField from "../../../components/Inputs/UriField";
 import type { GalleryFile } from "../../../eln/gallery/useGalleryListing";
 import type { Field } from "../../../stores/definitions/Field";
@@ -228,7 +228,7 @@ function TemplateFields({ onErrorStateChange, instrument }: TemplateFieldsArgs):
               {...props}
               onChange={({ target }) => {
                 field.setAttributesDirty({ content: target.value });
-                field.setError(target.value ? Number.isNaN(Number(target.value)) : false);
+                field.setError(!isValidTimeFieldValue(target.value));
                 onErrorStateChange(`template_${field.name}`, (field.mandatory && !field.hasContent) || field.error);
               }}
             />

@@ -5,6 +5,7 @@
 <head>
     <script>
       let currentUser = "${sessionScope.userInfo.username}";
+      window.currentUserId = "${sessionScope.userInfo.id}";
 
       window.onload = function () {
         var loadTime = window.performance.timing.domContentLoadedEventEnd-window.performance.timing.navigationStart;

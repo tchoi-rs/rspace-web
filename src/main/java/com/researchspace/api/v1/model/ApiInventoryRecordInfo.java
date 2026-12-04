@@ -28,7 +28,9 @@ import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
+import java.util.stream.Collectors;
 import lombok.AllArgsConstructor;
 import lombok.Data;
 import lombok.EqualsAndHashCode;
@@ -45,6 +47,9 @@ import org.springframework.web.util.UriComponentsBuilder;
 @ToString(callSuper = true)
 @NoArgsConstructor
 public abstract class ApiInventoryRecordInfo extends IdentifiableNameableApiObject {
+
+  public static final int MAX_TAG_VALUE_LENGTH = 200;
+  public static final int MAX_TAG_VALUES_LENGTH = 8000;
 
   @JsonProperty("description")
   private String description;
@@ -280,6 +285,33 @@ public abstract class ApiInventoryRecordInfo extends IdentifiableNameableApiObje
     return tagStr.substring(0, tagStr.length() - 1);
   }
 
+  /** Returns the canonical comma-joined value stored in the searchable {@code tags} column. */
+  @JsonIgnore
+  public String getDBStringFromTagValues() {
+    if (tags == null || tags.isEmpty()) {
+      return "";
+    }
+    if (tags.stream()
+        .filter(Objects::nonNull)
+        .map(ApiTagInfo::getValue)
+        .filter(Objects::nonNull)
+        .anyMatch(value -> value.length() > MAX_TAG_VALUE_LENGTH)) {
+      throw new IllegalArgumentException(
+          "Tag values cannot exceed " + MAX_TAG_VALUE_LENGTH + " characters.");
+    }
+    String tagValues =
+        tags.stream()
+            .filter(Objects::nonNull)
+            .map(ApiTagInfo::getValue)
+            .filter(Objects::nonNull)
+            .collect(Collectors.joining(","));
+    if (tagValues.length() > MAX_TAG_VALUES_LENGTH) {
+      throw new IllegalArgumentException(
+          "Combined tag values cannot exceed " + MAX_TAG_VALUES_LENGTH + " characters.");
+    }
+    return tagValues;
+  }
+
   public static boolean tagDifferenceExists(
       ApiInventoryRecordInfo original, ApiInventoryRecordInfo latest) {
     boolean originalHadTags = !original.getTags().isEmpty();
@@ -433,10 +465,7 @@ public abstract class ApiInventoryRecordInfo extends IdentifiableNameableApiObje
     String existingTags = invRec.getTags() == null ? "" : invRec.getTags();
     if (getTags() != null && !getDBStringFromTags().equals(existingTags)) {
       invRec.setTagMetaData(getDBStringFromTags());
-      invRec.setTags(
-          String.join(
-              ",",
-              DocumentTagManagerImpl.getAllTagValuesFromAllTagsPlusMeta(getDBStringFromTags())));
+      invRec.setTags(getDBStringFromTagValues());
       contentChanged = true;
     }
     return contentChanged;

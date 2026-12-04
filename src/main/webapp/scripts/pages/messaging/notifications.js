@@ -82,12 +82,10 @@ $(document).ready(function() {
 		var url=createURL('/dashboard/ajax/listNotifications?orderBy='+orderBy+'&sortOrder='+'DESC');
 		if (RS.webResultCache.get(url) != undefined) {
 			contentDiv$.html(RS.webResultCache.get(url));
-			unescapeMessageContent();
 		} else {
 			var jqxhr =  $.get(url, function (xhr) {
 				contentDiv$.html(xhr);
 				RS.webResultCache.put(url,xhr,30 * 1000);// 30 second cache
-				unescapeMessageContent();
 			});
 			jqxhr.fail(function() {
 				RS.ajaxFailed(RS.msg("legacyjs.messaging.actionListingNotifications"), false, jxqr);
@@ -104,12 +102,10 @@ $(document).ready(function() {
 		var url = createURL($(this).attr('id').split("_")[1]);
 		if (RS.webResultCache.get(url) != undefined) {
 			contentDiv$.html(RS.webResultCache.get(url));
-			unescapeMessageContent();
 		} else {
 			$.get(url, function (xhr) {
 				contentDiv$.html(xhr);
 				RS.webResultCache.put(url, xhr, 30 * 1000);
-				unescapeMessageContent();
 			}).fail(function() {
 				RS.ajaxFailed(RS.msg("legacyjs.messaging.actionListingNotifications"), false, jxqr);
 			});
@@ -125,7 +121,6 @@ $(document).ready(function() {
 		var data ={id:notificnIds, refresh:true};
 		$.post(createURL('/dashboard/ajax/markAsRead'), data, function (xhr) {
 			contentDiv$.html(xhr);
-			unescapeMessageContent();
       clearNotificationsBadge();
 		}).fail(function() {
 			RS.ajaxFailed(RS.msg("legacyjs.messaging.actionMarkingNotificationsRead"), false, jxqr);
@@ -184,7 +179,6 @@ $(document).ready(function() {
 			// load up on dialog open
 			var jxqr = $.get('/dashboard/ajax/listNotifications',function(html) {
 				$('.notificationList').html(html);
-				unescapeMessageContent();
 			}).fail(function() {
 				RS.ajaxFailed(RS.msg("legacyjs.messaging.actionListingNotifications"), false, jxqr);
 			});
@@ -198,13 +192,6 @@ $(document).ready(function() {
 	});
 });
 
-function unescapeMessageContent(){
-	$('#notificationListContents').find('.msgContent').each(function (index){
-		var currHTml = $(this).html();
-		var unescapedMsg = RS.unescape(currHTml);
-		$(this).html(unescapedMsg);
-	});
-}
 
 function _hasUnseenSpecialMessages(pollResult) {
 	return pollResult.data.specialMessageCount != _displayedSpecialMessagesCount;

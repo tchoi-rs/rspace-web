@@ -74,7 +74,7 @@ public class FilestoreWriteManagerImpl implements FilestoreWriteManager {
       throws BindException {
 
     Set<Long> recordIds = request.getRecordIds();
-    NfsFileStore filestore = validateInputAndGetFilestore(recordIds, filestoreId, errors);
+    NfsFileStore filestore = validateInputAndGetFilestore(recordIds, filestoreId, errors, user);
     aclChecker.assertCanWrite(user, filestore.getFileSystem());
     WritableNfsClient writableClient =
         resolveWritableClient(user, filestore, request.getCredentials(), errors);
@@ -142,8 +142,9 @@ public class FilestoreWriteManagerImpl implements FilestoreWriteManager {
           messages.getMessage("netFileStores.write.transfer.sameFilestore"));
     }
 
-    NfsFileStore sourceFilestore = nfsManager.getNfsFileStore(sourceFilestoreId);
-    NfsFileStore destFilestore = nfsManager.getNfsFileStore(request.getDestFilestoreId());
+    NfsFileStore sourceFilestore = nfsManager.getNfsFileStoreForUser(sourceFilestoreId, user);
+    NfsFileStore destFilestore =
+        nfsManager.getNfsFileStoreForUser(request.getDestFilestoreId(), user);
     if (sourceFilestore == null) {
       addError(
           errors, "sourceFilestore", "netFileStores.write.filestore.notFound", sourceFilestoreId);
@@ -215,7 +216,7 @@ public class FilestoreWriteManagerImpl implements FilestoreWriteManager {
   @Override
   public void deleteFromFilestore(Long filestoreId, String path, BindingResult errors, User user)
       throws BindException {
-    NfsFileStore filestore = getFilestoreOrThrow(filestoreId, errors);
+    NfsFileStore filestore = getFilestoreOrThrow(filestoreId, errors, user);
     assertNotFilestoreRoot(path, "path", errors);
     aclChecker.assertCanWrite(user, filestore.getFileSystem());
     WritableNfsClient client = resolveWritableClient(user, filestore, null, errors);
@@ -240,7 +241,7 @@ public class FilestoreWriteManagerImpl implements FilestoreWriteManager {
   public FilestoreAuditMetadata getAuditMetadata(Long filestoreId, String path, User user)
       throws BindException {
     BindingResult errors = new BeanPropertyBindingResult(new Object(), "filestoreAuditMetadata");
-    NfsFileStore filestore = getFilestoreOrThrow(filestoreId, errors);
+    NfsFileStore filestore = getFilestoreOrThrow(filestoreId, errors, user);
     aclChecker.assertCanRead(user, filestore.getFileSystem());
     WritableNfsClient client;
     try {
@@ -291,7 +292,7 @@ public class FilestoreWriteManagerImpl implements FilestoreWriteManager {
       addError(errors, "folderName", "netFileStores.write.folderName.invalid");
     }
     throwBindExceptionIfErrors(errors);
-    NfsFileStore filestore = getFilestoreOrThrow(filestoreId, errors);
+    NfsFileStore filestore = getFilestoreOrThrow(filestoreId, errors, user);
     aclChecker.assertCanWrite(user, filestore.getFileSystem());
     WritableNfsClient client = resolveWritableClient(user, filestore, null, errors);
 
@@ -314,7 +315,7 @@ public class FilestoreWriteManagerImpl implements FilestoreWriteManager {
   public String moveWithinFilestore(
       Long filestoreId, String sourcePath, String destFolderPath, BindingResult errors, User user)
       throws BindException {
-    NfsFileStore filestore = getFilestoreOrThrow(filestoreId, errors);
+    NfsFileStore filestore = getFilestoreOrThrow(filestoreId, errors, user);
     assertNotFilestoreRoot(sourcePath, "sourcePath", errors);
     aclChecker.assertCanWrite(user, filestore.getFileSystem());
     // Write-allowlist only: move is intentionally not subject to the creator/age delete gate (see
@@ -357,9 +358,9 @@ public class FilestoreWriteManagerImpl implements FilestoreWriteManager {
     }
   }
 
-  private NfsFileStore getFilestoreOrThrow(Long filestoreId, BindingResult errors)
+  private NfsFileStore getFilestoreOrThrow(Long filestoreId, BindingResult errors, User user)
       throws BindException {
-    NfsFileStore filestore = nfsManager.getNfsFileStore(filestoreId);
+    NfsFileStore filestore = nfsManager.getNfsFileStoreForUser(filestoreId, user);
     if (filestore == null) {
       addError(errors, "nfsFileStore", "netFileStores.write.filestore.notFound", filestoreId);
       throw new BindException(errors);
@@ -385,7 +386,8 @@ public class FilestoreWriteManagerImpl implements FilestoreWriteManager {
   }
 
   private NfsFileStore validateInputAndGetFilestore(
-      Set<Long> recordIds, Long filestorePathId, BindingResult errors) throws BindException {
+      Set<Long> recordIds, Long filestorePathId, BindingResult errors, User user)
+      throws BindException {
     if (CollectionUtils.isEmpty(recordIds)) {
       addError(errors, "recordIds", "netFileStores.write.recordIdsMandatory");
     }
@@ -393,7 +395,7 @@ public class FilestoreWriteManagerImpl implements FilestoreWriteManager {
       addError(errors, "filestorePathId", "netFileStores.write.filestorePathIdMandatory");
     }
     throwBindExceptionIfErrors(errors);
-    NfsFileStore filestore = nfsManager.getNfsFileStore(filestorePathId);
+    NfsFileStore filestore = nfsManager.getNfsFileStoreForUser(filestorePathId, user);
     if (filestore == null) {
       addError(errors, "nfsFileStore", "netFileStores.write.filestore.notFound", filestorePathId);
     }

@@ -44,6 +44,8 @@ export default class UiStore {
   dialogVisiblePanel: "left" | "right" = "left";
   confirmPageNavigation: boolean = false;
   confirmationDialogProps: ConfirmationDialogProps | null = null;
+  private confirmationSequence = 0;
+  private settleConfirmation: ((value: boolean) => void) | null = null;
   // @ts-expect-error It is set by the constructor's call to updateViewportSize
   viewportSize: (typeof breakpoints)[keyof typeof breakpoints];
   dirty: boolean = false;
@@ -214,6 +216,8 @@ export default class UiStore {
   ): Promise<boolean> {
     if (!this.confirmationDialogProps) {
       return new Promise((resolve) => {
+        const confirmationSequence = ++this.confirmationSequence;
+        this.settleConfirmation = resolve;
         this.confirmationDialogProps = {
           title,
           message,
@@ -221,8 +225,9 @@ export default class UiStore {
           noLabel,
           yes: () => {
             const returnYes = action(() => {
-              this.closeConfirmationDialog();
-              resolve(true);
+              if (this.confirmationSequence === confirmationSequence) {
+                this.closeConfirmationDialog(true);
+              }
             });
             if (onConfirm) {
               if (this.confirmationDialogProps)
@@ -233,8 +238,9 @@ export default class UiStore {
             }
           },
           no: () => {
-            this.closeConfirmationDialog();
-            resolve(false);
+            if (this.confirmationSequence === confirmationSequence) {
+              this.closeConfirmationDialog(false);
+            }
           },
           confirmationSpinner: false,
         };
@@ -273,7 +279,11 @@ export default class UiStore {
     return Promise.resolve(true);
   }
 
-  closeConfirmationDialog() {
+  closeConfirmationDialog(result: boolean = false) {
+    const settle = this.settleConfirmation;
+    this.confirmationSequence += 1;
+    this.settleConfirmation = null;
     this.confirmationDialogProps = null;
+    settle?.(result);
   }
 }

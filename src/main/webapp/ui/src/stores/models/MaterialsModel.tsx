@@ -477,8 +477,10 @@ export class ListOfMaterials {
     return this.selectedCategories.size > 1;
   }
 
-  trackInventoryRecordsUpdate() {
-    if (this.materials.some((m) => m.updateInventoryQuantity && m.usedQuantityDelta)) {
+  trackInventoryRecordsUpdate(
+    inventoryQuantitiesChanged = this.materials.some((m) => m.updateInventoryQuantity && m.usedQuantityDelta),
+  ) {
+    if (inventoryQuantitiesChanged) {
       getRootStore().trackingStore.trackEvent("user:update_quantities:list_of_materials:document_editor", {
         id: this.id,
         elnFieldId: this.elnFieldId,
@@ -550,6 +552,9 @@ export class ListOfMaterials {
   async update(): Promise<void> {
     if (!this.id) throw new Error("A new list cannot be updated.");
     const id = this.id;
+    const inventoryQuantitiesChanged = this.materials.some(
+      (material) => material.updateInventoryQuantity && material.usedQuantityDelta,
+    );
     this.setLoading(true);
     try {
       await InvApiService.update<void>(`listOfMaterials`, id, this.paramsForBackend);
@@ -572,7 +577,7 @@ export class ListOfMaterials {
         elnFieldId: this.elnFieldId,
         types: this.itemTypesUsed,
       });
-      this.trackInventoryRecordsUpdate();
+      this.trackInventoryRecordsUpdate(inventoryQuantitiesChanged);
     } catch (error) {
       const data = Parsers.objectPath(["response", "data"], error).flatMap(Parsers.isObject).flatMap(Parsers.isNotNull);
       const errors = data

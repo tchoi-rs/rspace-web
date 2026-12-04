@@ -207,6 +207,12 @@ export type FetchedState = {
   available: boolean;
   enabled: boolean;
   options: Record<string, unknown>;
+  savedOptionsId?: OptionsId;
+};
+
+export type SavedIntegrationState<I extends Integration> = {
+  state: IntegrationStates[I];
+  savedOptionsId: OptionsId;
 };
 
 /**
@@ -1276,7 +1282,8 @@ export function useIntegrationsEndpoint(): {
    *         rejected state, wrapping an instance of `Error`. The caller SHOULD
    *         display an alert to indicate to the user that the action failed,
    *         displaying `error.message`. If it succeeds then an updated state
-   *         for the integration will be returned, wrapped in Promise.resolve.
+   *         for the integration and the exact options ID saved by this
+   *         transaction will be returned, wrapped in Promise.resolve.
    *         Called SHOULD update any UI state, using runInAction, so that the
    *         UI updates.
    */
@@ -1284,7 +1291,7 @@ export function useIntegrationsEndpoint(): {
     appName: I,
     optionsId: Optional<OptionsId>,
     newOption: object,
-  ) => Promise<IntegrationStates[I]>;
+  ) => Promise<SavedIntegrationState<I>>;
 
   /**
    * Calls the `deleteAppOptions` API endpoint, deleting a configuration option
@@ -1439,7 +1446,7 @@ export function useIntegrationsEndpoint(): {
     appName: I,
     optionsId: Optional<OptionsId>,
     newOption: object,
-  ): Promise<IntegrationStates[I]> => {
+  ): Promise<SavedIntegrationState<I>> => {
     const params = new URLSearchParams({
       appName,
       ...optionsId.map((o) => ({ optionsId: o })).orElse({}),
@@ -1459,66 +1466,100 @@ export function useIntegrationsEndpoint(): {
       }
       throw new Error(t("integrationsEndpoint.unknownReason"));
     } else {
+      const savedOptionsId = response.data.data.savedOptionsId;
+      if (typeof savedOptionsId !== "string") {
+        throw new Error("Save completed without identifying the saved configuration.");
+      }
+      let state: IntegrationStates[I];
       switch (appName) {
         case "ARGOS":
-          return decodeArgos(response.data.data) as IntegrationStates[I];
+          state = decodeArgos(response.data.data) as IntegrationStates[I];
+          break;
         case "BOX":
-          return decodeBox(response.data.data) as IntegrationStates[I];
+          state = decodeBox(response.data.data) as IntegrationStates[I];
+          break;
         case "CHEMISTRY":
-          return decodeChemistry(response.data.data) as IntegrationStates[I];
+          state = decodeChemistry(response.data.data) as IntegrationStates[I];
+          break;
         case "CLUSTERMARKET":
-          return decodeClustermarket(response.data.data) as IntegrationStates[I];
+          state = decodeClustermarket(response.data.data) as IntegrationStates[I];
+          break;
         case "DATAVERSE":
-          return decodeDataverse(response.data.data) as IntegrationStates[I];
+          state = decodeDataverse(response.data.data) as IntegrationStates[I];
+          break;
         case "DIGITALCOMMONSDATA":
-          return decodeDigitalCommonsData(response.data.data) as IntegrationStates[I];
+          state = decodeDigitalCommonsData(response.data.data) as IntegrationStates[I];
+          break;
         case "DMPASSISTANT":
-          return decodeDmpAssistant(response.data.data) as IntegrationStates[I];
+          state = decodeDmpAssistant(response.data.data) as IntegrationStates[I];
+          break;
         case "DMPONLINE":
-          return decodeDmponline(response.data.data) as IntegrationStates[I];
+          state = decodeDmponline(response.data.data) as IntegrationStates[I];
+          break;
         case "DMPTOOL":
-          return decodeDmpTool(response.data.data) as IntegrationStates[I];
+          state = decodeDmpTool(response.data.data) as IntegrationStates[I];
+          break;
         case "DROPBOX":
-          return decodeDropbox(response.data.data) as IntegrationStates[I];
+          state = decodeDropbox(response.data.data) as IntegrationStates[I];
+          break;
         case "DRYAD":
-          return decodeDryad(response.data.data) as IntegrationStates[I];
+          state = decodeDryad(response.data.data) as IntegrationStates[I];
+          break;
         case "DSW":
-          return decodeDsw(response.data.data) as IntegrationStates[I];
+          state = decodeDsw(response.data.data) as IntegrationStates[I];
+          break;
         case "EGNYTE":
-          return decodeEgnyte(response.data.data) as IntegrationStates[I];
+          state = decodeEgnyte(response.data.data) as IntegrationStates[I];
+          break;
         case "FIELDMARK":
-          return decodeFieldmark(response.data.data) as IntegrationStates[I];
+          state = decodeFieldmark(response.data.data) as IntegrationStates[I];
+          break;
         case "FIGSHARE":
-          return decodeFigshare(response.data.data) as IntegrationStates[I];
+          state = decodeFigshare(response.data.data) as IntegrationStates[I];
+          break;
         case "GALAXY":
-          return decodeGalaxy(response.data.data) as IntegrationStates[I];
+          state = decodeGalaxy(response.data.data) as IntegrationStates[I];
+          break;
         case "GITHUB":
-          return decodeGitHub(response.data.data) as IntegrationStates[I];
+          state = decodeGitHub(response.data.data) as IntegrationStates[I];
+          break;
         case "GOOGLEDRIVE":
-          return decodeGoogleDrive(response.data.data) as IntegrationStates[I];
+          state = decodeGoogleDrive(response.data.data) as IntegrationStates[I];
+          break;
         case "MSTEAMS":
-          return decodeMsTeams(response.data.data) as IntegrationStates[I];
+          state = decodeMsTeams(response.data.data) as IntegrationStates[I];
+          break;
         case "NEXTCLOUD":
-          return decodeNextCloud(response.data.data) as IntegrationStates[I];
+          state = decodeNextCloud(response.data.data) as IntegrationStates[I];
+          break;
         case "OMERO":
-          return decodeOmero(response.data.data) as IntegrationStates[I];
+          state = decodeOmero(response.data.data) as IntegrationStates[I];
+          break;
         case "ONEDRIVE":
-          return decodeOneDrive(response.data.data) as IntegrationStates[I];
+          state = decodeOneDrive(response.data.data) as IntegrationStates[I];
+          break;
         case "OWNCLOUD":
-          return decodeOwnCloud(response.data.data) as IntegrationStates[I];
+          state = decodeOwnCloud(response.data.data) as IntegrationStates[I];
+          break;
         case "PROTOCOLS_IO":
-          return decodeProtocolsIo(response.data.data) as IntegrationStates[I];
+          state = decodeProtocolsIo(response.data.data) as IntegrationStates[I];
+          break;
         case "PYRAT":
-          return decodePyrat(response.data.data) as IntegrationStates[I];
+          state = decodePyrat(response.data.data) as IntegrationStates[I];
+          break;
         case "RAID":
-          return decodeRaid(response.data.data) as IntegrationStates[I];
+          state = decodeRaid(response.data.data) as IntegrationStates[I];
+          break;
         case "SLACK":
-          return decodeSlack(response.data.data) as IntegrationStates[I];
+          state = decodeSlack(response.data.data) as IntegrationStates[I];
+          break;
         case "ZENODO":
-          return decodeZenodo(response.data.data) as IntegrationStates[I];
+          state = decodeZenodo(response.data.data) as IntegrationStates[I];
+          break;
         default:
           throw new Error("Invalid integration");
       }
+      return { state, savedOptionsId };
     }
   };
 

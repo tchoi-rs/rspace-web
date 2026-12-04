@@ -28,6 +28,7 @@ import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import lombok.Setter;
 import org.jsoup.Jsoup;
 import org.slf4j.Logger;
@@ -57,6 +58,20 @@ public class NfsManagerImpl implements NfsManager {
   }
 
   @Override
+  public NfsFileStore getNfsFileStoreForUser(Long id, User user) {
+    NfsFileStore fileStore = nfsDao.getNfsFileStore(id);
+    if (fileStore == null || fileStore.isDeleted() || user == null || fileStore.getUser() == null) {
+      return null;
+    }
+    User owner = fileStore.getUser();
+    boolean sameUser =
+        owner.getId() != null && user.getId() != null
+            ? Objects.equals(owner.getId(), user.getId())
+            : owner.getUsername() != null && owner.getUsername().equals(user.getUsername());
+    return sameUser ? fileStore : null;
+  }
+
+  @Override
   public void saveNfsFileStore(NfsFileStore fileStore) {
     if (fileStore.getFileSystem() == null) {
       throw new IllegalArgumentException("file system can't be null");
@@ -69,14 +84,7 @@ public class NfsManagerImpl implements NfsManager {
       Long fileSystemId, String fileStoreName, String fileStorePath, User user) {
 
     NfsFileSystem fileSystem = getFileSystem(fileSystemId);
-    String pathToSave = fileStorePath;
-    String nfsServerUrl = fileSystem.getUrl();
-    int serverUrlIdxInPath = pathToSave.indexOf(nfsServerUrl);
-    int serverUrlLength = nfsServerUrl.length();
-    if (serverUrlIdxInPath >= 0 && pathToSave.length() > serverUrlLength) {
-      pathToSave = pathToSave.substring(serverUrlIdxInPath + serverUrlLength);
-    }
-    pathToSave = NfsFileStore.validateTargetPath(pathToSave);
+    String pathToSave = normalizeNewFilestorePath(fileStorePath, fileSystem.getUrl());
 
     NfsFileStore userStore = new NfsFileStore();
     userStore.setUser(user);
@@ -85,6 +93,45 @@ public class NfsManagerImpl implements NfsManager {
     userStore.setFileSystem(fileSystem);
     saveNfsFileStore(userStore);
     return userStore;
+  }
+
+  private String normalizeNewFilestorePath(String requestedPath, String filesystemUrl) {
+    String path = requestedPath == null ? "" : requestedPath.strip();
+    String normalizedUrl = filesystemUrl == null ? "" : filesystemUrl.strip();
+    while (normalizedUrl.endsWith("/") && !normalizedUrl.endsWith("://")) {
+      normalizedUrl = normalizedUrl.substring(0, normalizedUrl.length() - 1);
+    }
+    if (!normalizedUrl.isEmpty() && path.startsWith(normalizedUrl)) {
+      int urlLength = normalizedUrl.length();
+      if (path.length() == urlLength || path.charAt(urlLength) == '/') {
+        path = path.substring(urlLength);
+      } else if (path.contains("://")) {
+        throw new IllegalArgumentException("Filestore path must be within its filesystem URL");
+      }
+    } else if (path.contains("://")) {
+      throw new IllegalArgumentException("Filestore path must be within its filesystem URL");
+    }
+
+    if (path.indexOf('\\') >= 0 || path.indexOf('\0') >= 0) {
+      throw new IllegalArgumentException("Filestore path contains an invalid separator");
+    }
+    path = NfsFileStore.validateTargetPath(path);
+    boolean absolute = path.startsWith("/");
+    List<String> segments = new ArrayList<>();
+    for (String segment : path.split("/", -1)) {
+      if (segment.isEmpty() || segment.equals(".")) {
+        continue;
+      }
+      if (segment.equals("..")) {
+        throw new IllegalArgumentException("Filestore path must not traverse parent folders");
+      }
+      segments.add(segment);
+    }
+    String normalized = String.join("/", segments);
+    if (absolute && !normalized.isEmpty()) {
+      return "/" + normalized;
+    }
+    return absolute ? "/" : normalized;
   }
 
   @Override

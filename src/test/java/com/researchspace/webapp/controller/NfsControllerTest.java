@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyMap;
@@ -21,10 +22,12 @@ import com.researchspace.model.netfiles.NfsFileStoreInfo;
 import com.researchspace.model.netfiles.NfsFileSystem;
 import com.researchspace.model.netfiles.NfsFileSystemInfo;
 import com.researchspace.model.record.IllegalAddChildOperation;
+import com.researchspace.model.record.RecordInformation;
 import com.researchspace.netfiles.NfsClient;
 import com.researchspace.netfiles.NfsFileDetails;
 import com.researchspace.netfiles.NfsTarget;
 import com.researchspace.netfiles.NfsViewProperty;
+import com.researchspace.service.NfsFieldLinkManager;
 import com.researchspace.service.NfsManager;
 import com.researchspace.testutils.GalleryFilestoreTestUtils;
 import com.researchspace.testutils.SpringTransactionalTest;
@@ -35,6 +38,7 @@ import java.io.IOException;
 import java.security.Principal;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import org.apache.commons.text.StringEscapeUtils;
 import org.apache.shiro.authz.AuthorizationException;
@@ -74,6 +78,7 @@ public class NfsControllerTest extends SpringTransactionalTest {
   private ArrayList<NfsFileSystemInfo> testNfsFileSystemInfoList;
 
   private NfsManager nfsManagerMock;
+  private NfsFieldLinkManager nfsFieldLinkManagerMock;
   private NfsClient nfsClientMock;
 
   @BeforeEach
@@ -115,10 +120,13 @@ public class NfsControllerTest extends SpringTransactionalTest {
     when(nfsClientMock.getUsername()).thenReturn(testUsername);
 
     nfsManagerMock = mock(NfsManager.class);
-    when(nfsManagerMock.getNfsFileStore(TEST_FILE_STORE_ID)).thenReturn(testNfsFileStore);
+    nfsFieldLinkManagerMock = mock(NfsFieldLinkManager.class);
+    when(nfsManagerMock.getNfsFileStoreForUser(TEST_FILE_STORE_ID, testUser))
+        .thenReturn(testNfsFileStore);
     when(nfsManagerMock.getFileSystem(TEST_FILE_SYSTEM_ID)).thenReturn(testNfsFileSystem);
 
     controller.setNfsManager(nfsManagerMock);
+    controller.setNfsFieldLinkManager(nfsFieldLinkManagerMock);
   }
 
   @Test
@@ -233,7 +241,7 @@ public class NfsControllerTest extends SpringTransactionalTest {
   @Test
   public void getNfsFileStoreInfo() {
     AjaxReturnObject<NfsFileStoreInfo> fileStoreResp =
-        controller.getNfsFileStoreInfo(TEST_FILE_STORE_ID);
+        controller.getNfsFileStoreInfo(TEST_FILE_STORE_ID, null, principalStub);
     NfsFileStoreInfo fileStoreInfo = fileStoreResp.getData();
 
     assertEquals(TEST_FILE_STORE_ID, fileStoreInfo.getId().longValue());
@@ -242,6 +250,67 @@ public class NfsControllerTest extends SpringTransactionalTest {
     assertEquals(TEST_FILE_SYSTEM_ID, fileStoreInfo.getFileSystem().getId().longValue());
     assertEquals(TEST_FILE_SYSTEM_NAME, fileStoreInfo.getFileSystem().getName());
     assertEquals(TEST_FILE_SYSTEM_URL, fileStoreInfo.getFileSystem().getUrl());
+  }
+
+  @Test
+  public void getNfsFileStoreInfoRejectsOwnerRevokedFromFilesystem() {
+    testNfsFileSystem.setAuthType(NfsAuthenticationType.NONE);
+    testNfsFileSystem.setReadAllowlist("someoneElse");
+    testNfsFileSystem.setWriteAllowlist(null);
+    controller.setAclChecker(GalleryFilestoreTestUtils.filestoreAclCheckerForTest());
+
+    assertThrows(
+        AuthorizationException.class,
+        () -> controller.getNfsFileStoreInfo(TEST_FILE_STORE_ID, null, principalStub));
+  }
+
+  @Test
+  public void legacyFilestoreRoutesRejectNonOwnerHandleIds() {
+    when(nfsManagerMock.getNfsFileStoreForUser(TEST_FILE_STORE_ID, testUser)).thenReturn(null);
+    when(nfsManagerMock.getNfsFileStore(TEST_FILE_STORE_ID)).thenReturn(testNfsFileStore);
+    String filePath = TEST_FILE_STORE_ID + ":someFile";
+
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> controller.getCurrentPath(filePath, null, request, principalStub));
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> controller.prepareNfsFileForDownload(filePath, null, request, principalStub));
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> controller.getNfsFileStoreInfo(TEST_FILE_STORE_ID, "someFile", principalStub));
+  }
+
+  @Test
+  public void legacyFilestoreRoutesAllowLinkFromReadableDocumentForNonOwner() throws IOException {
+    String relativePath = "someFile";
+    String filePath = TEST_FILE_STORE_ID + ":" + relativePath;
+    when(nfsManagerMock.getNfsFileStoreForUser(TEST_FILE_STORE_ID, testUser)).thenReturn(null);
+    when(nfsManagerMock.getNfsFileStore(TEST_FILE_STORE_ID)).thenReturn(testNfsFileStore);
+    when(nfsFieldLinkManagerMock.getLinkedDocuments(TEST_FILE_STORE_ID, relativePath, testUser))
+        .thenReturn(List.of(mock(RecordInformation.class)));
+    loginTestUserToTestFileSystem();
+
+    NfsFileDetails currentDetails = new NfsFileDetails(relativePath);
+    currentDetails.setFileSystemFullPath(TEST_FILE_STORE_PATH + "/" + relativePath);
+    when(nfsClientMock.queryForNfsFile(any(NfsTarget.class))).thenReturn(currentDetails);
+
+    AjaxReturnObject<NfsFileStoreInfo> info =
+        controller.getNfsFileStoreInfo(TEST_FILE_STORE_ID, relativePath, principalStub);
+    String currentPath = controller.getCurrentPath(filePath, null, request, principalStub);
+
+    assertEquals(TEST_FILE_STORE_ID, info.getData().getId().longValue());
+    assertEquals(TEST_FILE_STORE_PATH + "/" + relativePath, currentPath);
+
+    NfsFileDetails downloadDetails = new NfsFileDetails(relativePath);
+    downloadDetails.setRemoteInputStream(new ByteArrayInputStream("shared file".getBytes()));
+    when(nfsClientMock.queryNfsFileForDownload(any(NfsTarget.class))).thenReturn(downloadDetails);
+
+    assertEquals(
+        NfsController.SUCCESS_MSG,
+        controller.prepareNfsFileForDownload(filePath, null, request, principalStub));
+    controller.downloadNfsFile(request, response);
+    assertEquals("shared file", response.getContentAsString());
   }
 
   @Test

@@ -170,7 +170,7 @@ export interface GalleryFile {
    */
   pathAsString(): string;
 
-  downloadHref?: () => Promise<UrlType>;
+  downloadHref?: (options?: DownloadHrefOptions) => Promise<UrlType>;
 
   /*
    * These predicates should be false whenever the implementing class cannot
@@ -232,6 +232,11 @@ export interface GalleryFile {
    */
   readonly treeViewItemId: string;
 }
+
+export type DownloadHrefOptions = {
+  signal?: AbortSignal;
+  cache?: boolean;
+};
 
 /**
  * Tries to generate a URL to an image file from the GalleryFile using the
@@ -406,16 +411,17 @@ export class LocalGalleryFile implements GalleryFile {
       this.description = newDescription;
     });
     if (!this.isFolder) {
-      this.downloadHref = async () => {
-        if (this.cachedDownloadHref) return this.cachedDownloadHref;
+      this.downloadHref = async (options?: DownloadHrefOptions) => {
+        if (options?.cache !== false && this.cachedDownloadHref) return this.cachedDownloadHref;
         const { data: blob } = await axios.get<Blob>(`/api/v1/files/${idToString(this.id).elseThrow()}/file`, {
           responseType: "blob",
+          signal: options?.signal,
           headers: {
             Authorization: `Bearer ${token}`,
           },
         });
         const url = URL.createObjectURL(blob);
-        this.cachedDownloadHref = url;
+        if (options?.cache !== false) this.cachedDownloadHref = url;
         return url;
       };
     }
@@ -756,8 +762,8 @@ export class RemoteFile implements GalleryFile {
     this.metadata = {};
     if (!this.isFolder) {
       const filestoreId = path[0].id;
-      this.downloadHref = async () => {
-        if (this.cachedDownloadHref) return this.cachedDownloadHref;
+      this.downloadHref = async (options?: DownloadHrefOptions) => {
+        if (options?.cache !== false && this.cachedDownloadHref) return this.cachedDownloadHref;
         const urlSearchParams = new URLSearchParams();
         idToString(this.id).do((id) => {
           urlSearchParams.append("remoteId", id);
@@ -768,13 +774,14 @@ export class RemoteFile implements GalleryFile {
           {
             params: urlSearchParams,
             responseType: "blob",
+            signal: options?.signal,
             headers: {
               Authorization: `Bearer ${token}`,
             },
           },
         );
         const url = URL.createObjectURL(blob);
-        this.cachedDownloadHref = url;
+        if (options?.cache !== false) this.cachedDownloadHref = url;
         return url;
       };
       this.extension = justFilenameExtension(this.name);
@@ -1102,12 +1109,18 @@ export function useGalleryListing({
   const [directSection, setDirectSection] = React.useState<FetchingData.Fetched<GallerySection>>({
     tag: "loading" as const,
   });
+  const folderResolutionGeneration = React.useRef(0);
   React.useEffect(() => {
+    const generation = ++folderResolutionGeneration.current;
+    const controller = new AbortController();
     if (listingOf.tag === "folder") {
       void (async () => {
         try {
           const client = await api;
-          const response = await client.get<unknown>(`folders/${listingOf.folderId}?includePathToRootFolder=true`);
+          const response = await client.get<unknown>(`folders/${listingOf.folderId}?includePathToRootFolder=true`, {
+            signal: controller.signal,
+          });
+          if (generation !== folderResolutionGeneration.current) return;
           const data = Parsers.isObject(response.data).flatMap(Parsers.isNotNull);
           setDirectSection(
             data
@@ -1168,6 +1181,7 @@ export function useGalleryListing({
             ],
           });
         } catch (e) {
+          if (generation !== folderResolutionGeneration.current) return;
           setLoading(false);
           setErrorState(true);
           console.error(e);
@@ -1181,6 +1195,10 @@ export function useGalleryListing({
         }
       })();
     }
+    return () => {
+      controller.abort();
+      folderResolutionGeneration.current += 1;
+    };
   }, [listingOf, api]);
   const section = listingOf.tag === "section" ? { tag: "success" as const, value: listingOf.section } : directSection;
   const path = listingOf.tag === "section" ? { tag: "success" as const, value: listingOf.path } : directFolderPath;
@@ -1188,7 +1206,11 @@ export function useGalleryListing({
   const [page, setPage] = React.useState<number>(0);
   const [totalPages, setTotalPages] = React.useState<number>(0);
   const [totalHits, setTotalHits] = React.useState<number>(0);
+  const [loadingMore, setLoadingMore] = React.useState(false);
   const [parentId, setParentId] = React.useState<Result<Id>>(Result.Error([new Error("Parent Id is not yet known")]));
+  const listingRequestGeneration = React.useRef(0);
+  const loadMoreInFlight = React.useRef(false);
+  const galleryListingRef = React.useRef<ReadonlyArray<GalleryFile>>([]);
   const selection = useGallerySelection();
   const { login } = useFilestoreLogin();
 
@@ -1208,9 +1230,10 @@ export function useGalleryListing({
   }
 
   function clearAndSetGalleryListing(list: ReadonlyArray<GalleryFile>) {
-    galleryListing.forEach((file) => {
+    galleryListingRef.current.forEach((file) => {
       file.deconstructor();
     });
+    galleryListingRef.current = list;
     setGalleryListing(list);
   }
 
@@ -1381,13 +1404,16 @@ export function useGalleryListing({
       });
   }
 
-  async function getFilestores(): Promise<void> {
+  async function getFilestores(generation: number, signal: AbortSignal): Promise<void> {
+    if (generation !== listingRequestGeneration.current) return;
     selection.clear();
     clearAndSetGalleryListing([]);
     setLoading(true);
     try {
       const client = await api;
-      const { data } = await client.get<unknown>("gallery/filestores");
+      if (generation !== listingRequestGeneration.current) return;
+      const { data } = await client.get<unknown>("gallery/filestores", { signal });
+      if (generation !== listingRequestGeneration.current) return;
       Parsers.isArray(data)
         .flatMap((array) =>
           Result.all(
@@ -1454,6 +1480,7 @@ export function useGalleryListing({
 
       setTotalPages(1);
     } catch (e) {
+      if (generation !== listingRequestGeneration.current) return;
       setErrorState(true);
       addAlert(
         mkAlert({
@@ -1464,14 +1491,15 @@ export function useGalleryListing({
       );
       console.error(e);
     } finally {
-      setLoading(false);
+      if (generation === listingRequestGeneration.current) setLoading(false);
     }
   }
 
   async function getRemoteFiles(
     pa: ReadonlyArray<GalleryFile>,
-    { isRefresh = false }: { isRefresh?: boolean } = {},
+    { isRefresh = false, generation, signal }: { isRefresh?: boolean; generation: number; signal: AbortSignal },
   ): Promise<void> {
+    if (generation !== listingRequestGeneration.current) return;
     // On a refresh we keep the current listing and selection visible and use the soft `refreshing`
     // flag, matching the local-files refresh. A fresh navigation blanks the grid and shows loading.
     if (isRefresh) {
@@ -1493,13 +1521,16 @@ export function useGalleryListing({
     try {
       const token = await getToken();
       const client = await api;
+      if (generation !== listingRequestGeneration.current) return;
       const { data } = await client.get<unknown>(
         `gallery/filestores/${idToString(filestore.id).elseThrow()}/browse?remotePath=${encodeURIComponent(
           Optional.fromNullable(pa.at(-1))
             .map((file) => file.pathAsString())
             .orElse("/"),
         )}`,
+        { signal },
       );
+      if (generation !== listingRequestGeneration.current) return;
       Parsers.isObject(data)
         .flatMap(Parsers.isNotNull)
         .flatMap(Parsers.getValueWithKey("content"))
@@ -1559,6 +1590,7 @@ export function useGalleryListing({
 
       setTotalPages(1);
     } catch (e) {
+      if (generation !== listingRequestGeneration.current) return;
       console.error(e);
       if (
         Parsers.objectPath(["response", "status"], e)
@@ -1581,7 +1613,8 @@ export function useGalleryListing({
             filesystemId: filestore.filesystemId,
           })
         ) {
-          await getRemoteFiles(pa, { isRefresh });
+          if (generation !== listingRequestGeneration.current) return;
+          await getRemoteFiles(pa, { isRefresh, generation, signal });
         } else {
           setErrorState(true);
         }
@@ -1606,27 +1639,36 @@ export function useGalleryListing({
         }
       }
     } finally {
-      if (isRefresh) {
-        setRefreshing(false);
-      } else {
-        setLoading(false);
+      if (generation === listingRequestGeneration.current) {
+        if (isRefresh) {
+          setRefreshing(false);
+        } else {
+          setLoading(false);
+        }
       }
     }
   }
 
-  async function getGalleryFiles(p: ReadonlyArray<GalleryFile>, s: GallerySection): Promise<void> {
+  async function getGalleryFiles(
+    p: ReadonlyArray<GalleryFile>,
+    s: GallerySection,
+    generation: number,
+    signal: AbortSignal,
+  ): Promise<void> {
+    if (generation !== listingRequestGeneration.current) return;
     setErrorState(false);
     if (s === "NetworkFiles" && p.length === 0) {
-      return getFilestores();
+      return getFilestores(generation, signal);
     }
     if (s === "NetworkFiles") {
-      return getRemoteFiles(p);
+      return getRemoteFiles(p, { generation, signal });
     }
     selection.clear();
     clearAndSetGalleryListing([]);
     setLoading(true);
     try {
       const token = await getToken();
+      if (generation !== listingRequestGeneration.current) return;
 
       let currentFolderId = "0";
       if (p.length > 0) {
@@ -1636,6 +1678,7 @@ export function useGalleryListing({
       }
 
       const { data } = await axios.get<unknown>(`/gallery/getUploadedFiles`, {
+        signal,
         params: new URLSearchParams({
           mediatype: s,
           currentFolderId,
@@ -1646,6 +1689,7 @@ export function useGalleryListing({
           foldersOnly: foldersOnly !== null && foldersOnly ? "true" : "false",
         }),
       });
+      if (generation !== listingRequestGeneration.current) return;
 
       setParentId(
         Parsers.isObject(data)
@@ -1663,6 +1707,7 @@ export function useGalleryListing({
 
       clearAndSetGalleryListing(parseGalleryFiles(data, token, p));
     } catch (e) {
+      if (generation !== listingRequestGeneration.current) return;
       console.error(e);
       setErrorState(true);
       if (e instanceof Error) {
@@ -1675,14 +1720,19 @@ export function useGalleryListing({
         );
       }
     } finally {
-      setLoading(false);
+      if (generation === listingRequestGeneration.current) setLoading(false);
     }
   }
 
   async function loadMore(): Promise<void> {
-    setPage(page + 1);
+    if (loadMoreInFlight.current) return;
+    const generation = listingRequestGeneration.current;
+    const nextPage = page + 1;
+    loadMoreInFlight.current = true;
+    setLoadingMore(true);
     try {
       const token = await getToken();
+      if (generation !== listingRequestGeneration.current) return;
       const s = FetchingData.getSuccessValue(section).elseThrow();
       const p = FetchingData.getSuccessValue(path).elseThrow();
       const { data } = await axios.get<unknown>(`/gallery/getUploadedFiles`, {
@@ -1690,25 +1740,42 @@ export function useGalleryListing({
           mediatype: s,
           currentFolderId: p.length > 0 ? idToString(p[p.length - 1].id).elseThrow() : "0",
           name: searchTerm,
-          pageNumber: `${page + 1}`,
+          pageNumber: `${nextPage}`,
           sortOrder,
           orderBy,
           foldersOnly: foldersOnly !== null && foldersOnly ? "true" : "false",
         }),
       });
-
-      setGalleryListing([...galleryListing, ...parseGalleryFiles(data, token, p)]);
+      if (generation !== listingRequestGeneration.current) return;
+      const nextFiles = [...galleryListingRef.current, ...parseGalleryFiles(data, token, p)];
+      galleryListingRef.current = nextFiles;
+      setGalleryListing(nextFiles);
+      setPage(nextPage);
     } catch (e) {
+      if (generation !== listingRequestGeneration.current) return;
       console.error(e);
+    } finally {
+      if (generation === listingRequestGeneration.current) {
+        loadMoreInFlight.current = false;
+        setLoadingMore(false);
+      }
     }
   }
 
   React.useEffect(() => {
+    const generation = ++listingRequestGeneration.current;
+    const controller = new AbortController();
+    loadMoreInFlight.current = false;
+    setLoadingMore(false);
     Result.lift2<ReadonlyArray<GalleryFile>, GallerySection, void>((p, s) => {
       setPage(0);
       setTotalPages(0);
-      void getGalleryFiles(p, s);
+      void getGalleryFiles(p, s, generation, controller.signal);
     })(FetchingData.getSuccessValue(path), FetchingData.getSuccessValue(section));
+    return () => {
+      controller.abort();
+      listingRequestGeneration.current += 1;
+    };
   }, [searchTerm, sortOrder, orderBy, listingOf, directFolderPath]);
 
   if (loading)
@@ -1729,7 +1796,7 @@ export function useGalleryListing({
               tag: "list",
               list: galleryListing,
               totalHits,
-              loadMore: page + 1 < totalPages ? Optional.present(loadMore) : Optional.empty(),
+              loadMore: !loadingMore && page + 1 < totalPages ? Optional.present(loadMore) : Optional.empty(),
               refreshing,
             }
           : { tag: "empty", reason: emptyReason(), refreshing },
@@ -1741,23 +1808,30 @@ export function useGalleryListing({
     refreshListing: async () => {
       const pa = FetchingData.getSuccessValue(path).elseThrow();
       const s = FetchingData.getSuccessValue(section).elseThrow();
+      const generation = ++listingRequestGeneration.current;
+      const controller = new AbortController();
+      loadMoreInFlight.current = false;
+      setLoadingMore(false);
       let newTotalHits: null | number = null;
+      let newTotalPages = 1;
       if (s === GALLERY_SECTION.NETWORKFILES) {
         if (pa.length === 0) {
-          return getFilestores();
+          return getFilestores(generation, controller.signal);
         }
         // Browsing inside a filestore: re-fetch the current folder's contents so newly created
         // (or moved/deleted) items appear without the user navigating away and back.
-        return getRemoteFiles(pa, { isRefresh: true });
+        return getRemoteFiles(pa, { isRefresh: true, generation, signal: controller.signal });
       }
       try {
         const token = await getToken();
+        if (generation !== listingRequestGeneration.current) return;
         setRefreshing(true);
         const newFiles = (
           await Promise.all(
             [...take(incrementForever(), page + 1)].map((p) =>
               axios
                 .get<unknown>(`/gallery/getUploadedFiles`, {
+                  signal: controller.signal,
                   params: new URLSearchParams({
                     mediatype: s,
                     currentFolderId: pa.length > 0 ? idToString(pa[pa.length - 1].id).elseThrow() : "0",
@@ -1769,6 +1843,7 @@ export function useGalleryListing({
                   }),
                 })
                 .then(({ data }) => {
+                  if (generation !== listingRequestGeneration.current) return [];
                   Parsers.objectPath(["exceptionMessage"], data)
                     .flatMap(Parsers.isString)
                     .do((exceptionMessage) => {
@@ -1779,22 +1854,22 @@ export function useGalleryListing({
                     .do((th) => {
                       newTotalHits ??= th;
                     });
-                  const newTotalPages = Parsers.objectPath(["data", "items", "totalPages"], data)
+                  newTotalPages = Parsers.objectPath(["data", "items", "totalPages"], data)
                     .flatMap(Parsers.isNumber)
                     .orElse(1);
-                  setTotalPages(newTotalPages);
-                  /*
-                   * After deleting some files, the number of pages may have
-                   * decreased and we don't want to keep making unnecessary
-                   * requests for empty pages.
-                   */
-                  setPage(Math.min(page, newTotalPages - 1));
 
                   return parseGalleryFiles(data, token, pa);
                 }),
             ),
           )
         ).flat();
+        if (generation !== listingRequestGeneration.current) return;
+        setTotalPages(newTotalPages);
+        /*
+         * After deleting some files, the number of pages may have decreased
+         * and we don't want to keep making unnecessary requests for empty pages.
+         */
+        setPage(Math.min(page, newTotalPages - 1));
         clearAndSetGalleryListing(newFiles);
         if (newTotalHits !== null) setTotalHits(newTotalHits);
 
@@ -1815,6 +1890,7 @@ export function useGalleryListing({
         const newFilesIds = new Set(newFiles.map(({ id }) => id));
         if (selection.asSet().some((f) => !newFilesIds.has(f.id))) selection.clear();
       } catch (e) {
+        if (generation !== listingRequestGeneration.current) return;
         if (!(e instanceof Error)) {
           return;
         }
@@ -1837,7 +1913,7 @@ export function useGalleryListing({
           }),
         );
       } finally {
-        setRefreshing(false);
+        if (generation === listingRequestGeneration.current) setRefreshing(false);
       }
     },
     selectedSection: section,

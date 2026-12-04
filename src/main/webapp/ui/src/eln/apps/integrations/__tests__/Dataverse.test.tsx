@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import MockAdapter from "axios-mock-adapter";
 import { observable } from "mobx";
 import { describe, expect, test } from "vitest";
@@ -57,6 +58,7 @@ describe("Dataverse", () => {
           available: true,
           enabled: false,
           name: "DATAVERSE",
+          savedOptionsId: "1",
           options: {
             "1": {
               DATAVERSE_APIKEY: "new api key",
@@ -96,6 +98,76 @@ describe("Dataverse", () => {
         name: "apps:integrations.dataverse.alerts.saveNewSuccess",
       });
       expect(integrationState.credentials.length).toBe(1);
+    });
+
+    test("uses the ID saved by this request when another configuration appears concurrently", async () => {
+      const mockAxios = new MockAdapter(axios);
+      mockAxios.onPost("integration/saveAppOptions").reply(200, {
+        success: true,
+        data: {
+          available: true,
+          enabled: false,
+          name: "DATAVERSE",
+          savedOptionsId: "3",
+          options: {
+            "1": {
+              DATAVERSE_APIKEY: "existing key",
+              DATAVERSE_URL: "existing url",
+              DATAVERSE_ALIAS: "existing",
+              _label: "existing",
+            },
+            "2": {
+              DATAVERSE_APIKEY: "concurrent key",
+              DATAVERSE_URL: "concurrent url",
+              DATAVERSE_ALIAS: "concurrent",
+              _label: "concurrent",
+            },
+            "3": {
+              DATAVERSE_APIKEY: "new api key",
+              DATAVERSE_URL: "new url",
+              DATAVERSE_ALIAS: "ours",
+              _label: "ours",
+            },
+          },
+        },
+      });
+      render(
+        <Alerts>
+          <Dataverse
+            integrationState={{
+              mode: "DISABLED",
+              credentials: [
+                Optional.present({
+                  DATAVERSE_APIKEY: "existing key",
+                  DATAVERSE_URL: "existing url",
+                  DATAVERSE_ALIAS: "existing",
+                  _label: "existing",
+                  optionsId: "1",
+                }),
+              ],
+            }}
+            update={() => {}}
+          />
+        </Alerts>,
+      );
+      fireEvent.click(screen.getByRole("button"));
+      fireEvent.click(screen.getByRole("button", { name: "common:actions.add" }));
+      fireEvent.input(screen.getAllByRole("textbox", { name: "apps:integrations.dataverse.fields.alias" })[1], {
+        target: { value: "ours" },
+      });
+      fireEvent.input(screen.getAllByRole("textbox", { name: "apps:integrations.dataverse.fields.serverUrl" })[1], {
+        target: { value: "new url" },
+      });
+      fireEvent.input(screen.getAllByLabelText("apps:integrations.dataverse.fields.apiKey")[1], {
+        target: { value: "new api key" },
+      });
+
+      fireEvent.click(screen.getAllByRole("button", { name: "common:actions.save" })[1]);
+
+      await screen.findByRole("alert", { name: "apps:integrations.dataverse.alerts.saveNewSuccess" });
+      expect(screen.getAllByRole("textbox", { name: "apps:integrations.dataverse.fields.alias" })).toHaveLength(2);
+      expect(screen.queryByDisplayValue("concurrent")).not.toBeInTheDocument();
+      expect(screen.getByDisplayValue("ours")).toBeVisible();
     });
   });
   describe("Saving", () => {
@@ -185,6 +257,7 @@ describe("Dataverse", () => {
           available: true,
           enabled: false,
           name: "DATAVERSE",
+          savedOptionsId: "1",
           options: {
             "1": {
               DATAVERSE_APIKEY: "apikey",
@@ -243,6 +316,91 @@ describe("Dataverse", () => {
         "unsaved new name",
       );
     });
+
+    test("updates the intended config when another config is deleted while its save is pending", async () => {
+      const user = userEvent.setup();
+      const mockAxios = new MockAdapter(axios);
+      let resolveSave: (response: [number, unknown]) => void = () => {};
+      const saveResponse = new Promise<[number, unknown]>((resolve) => {
+        resolveSave = resolve;
+      });
+      mockAxios.onPost("integration/saveAppOptions").reply(() => saveResponse);
+      mockAxios.onPost("integration/deleteAppOptions").reply(200, {
+        success: true,
+        data: {
+          available: true,
+          enabled: false,
+          name: "DATAVERSE",
+          options: {},
+        },
+      });
+      render(
+        <Alerts>
+          <Dataverse
+            integrationState={{
+              mode: "DISABLED",
+              credentials: [
+                Optional.present({
+                  DATAVERSE_APIKEY: "first key",
+                  DATAVERSE_URL: "first url",
+                  DATAVERSE_ALIAS: "first",
+                  _label: "first",
+                  optionsId: "1",
+                }),
+                Optional.present({
+                  DATAVERSE_APIKEY: "second key",
+                  DATAVERSE_URL: "second url",
+                  DATAVERSE_ALIAS: "second",
+                  _label: "second",
+                  optionsId: "2",
+                }),
+              ],
+            }}
+            update={() => {}}
+          />
+        </Alerts>,
+      );
+
+      await user.click(screen.getByRole("button"));
+      await user.clear(screen.getAllByRole("textbox", { name: "apps:integrations.dataverse.fields.alias" })[1]);
+      await user.type(
+        screen.getAllByRole("textbox", { name: "apps:integrations.dataverse.fields.alias" })[1],
+        "client update",
+      );
+      await user.click(screen.getAllByRole("button", { name: "common:actions.save" })[1]);
+      await user.click(screen.getAllByRole("button", { name: "common:actions.delete" })[0]);
+      await waitFor(() =>
+        expect(screen.getAllByRole("textbox", { name: "apps:integrations.dataverse.fields.alias" })).toHaveLength(1),
+      );
+
+      resolveSave([
+        200,
+        {
+          success: true,
+          data: {
+            available: true,
+            enabled: false,
+            name: "DATAVERSE",
+            savedOptionsId: "2",
+            options: {
+              "2": {
+                DATAVERSE_APIKEY: "second key",
+                DATAVERSE_URL: "second url",
+                DATAVERSE_ALIAS: "server update",
+                _label: "second",
+              },
+            },
+          },
+        },
+      ]);
+
+      await screen.findByRole("alert", { name: "apps:integrations.dataverse.alerts.saveExistingSuccess" });
+      expect(screen.getAllByRole("textbox", { name: "apps:integrations.dataverse.fields.alias" })).toHaveLength(1);
+      expect(screen.getByRole("textbox", { name: "apps:integrations.dataverse.fields.alias" })).toHaveValue(
+        "server update",
+      );
+    });
+
     test("Saving one config should not discard changes to a new config.", async () => {
       const mockAxios = new MockAdapter(axios);
       mockAxios.onPost("integration/saveAppOptions").reply(200, {
@@ -251,6 +409,7 @@ describe("Dataverse", () => {
           available: true,
           enabled: false,
           name: "DATAVERSE",
+          savedOptionsId: "1",
           options: {
             "1": {
               DATAVERSE_APIKEY: "apikey",
@@ -306,12 +465,19 @@ describe("Dataverse", () => {
           available: true,
           enabled: false,
           name: "DATAVERSE",
+          savedOptionsId: "2",
           options: {
             "1": {
               DATAVERSE_APIKEY: "apikey",
               DATAVERSE_URL: "url",
               DATAVERSE_ALIAS: "new name",
               _label: "label",
+            },
+            "2": {
+              DATAVERSE_APIKEY: "new api key",
+              DATAVERSE_URL: "new url",
+              DATAVERSE_ALIAS: "new name",
+              _label: "new name",
             },
           },
         },
@@ -370,6 +536,7 @@ describe("Dataverse", () => {
           available: true,
           enabled: false,
           name: "DATAVERSE",
+          savedOptionsId: "1",
           options: {
             "1": {
               DATAVERSE_APIKEY: "apikey",
@@ -531,6 +698,41 @@ describe("Dataverse", () => {
         ).not.toBeInTheDocument();
       });
       expect(integrationState.credentials.length).toBe(0);
+    });
+
+    test("deletes shared state by optionsId when concurrent changes alter its ordering", async () => {
+      const credential = (optionsId: string) =>
+        Optional.present({
+          DATAVERSE_APIKEY: "apikey",
+          DATAVERSE_URL: "url",
+          DATAVERSE_ALIAS: `name-${optionsId}`,
+          _label: `label-${optionsId}`,
+          optionsId,
+        });
+      const integrationState = observable<IntegrationStates["DATAVERSE"]>({
+        mode: "DISABLED",
+        credentials: [credential("1"), credential("2")],
+      });
+      const mockAxios = new MockAdapter(axios);
+      mockAxios.onPost("integration/deleteAppOptions").reply(200, {
+        success: true,
+        data: { available: true, enabled: true, name: "DATAVERSE", options: {} },
+      });
+      render(
+        <Alerts>
+          <Dataverse integrationState={integrationState} update={() => {}} />
+        </Alerts>,
+      );
+      fireEvent.click(screen.getByRole("button"));
+      integrationState.credentials = [credential("3"), credential("2"), credential("1")];
+
+      fireEvent.click(screen.getAllByRole("button", { name: "common:actions.delete" })[0]);
+
+      await waitFor(() =>
+        expect(
+          integrationState.credentials.flatMap((item) => item.map(({ optionsId }) => [optionsId]).orElse([])),
+        ).toEqual(["3", "2"]),
+      );
     });
   });
 });

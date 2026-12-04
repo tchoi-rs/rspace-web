@@ -165,6 +165,10 @@ public class SDocController2IT extends RealTransactionSpringTestBase {
 
     // create other user, and login as them
     final User other = createAndSaveUser(getRandomName(10));
+    initUser(other);
+    createGroupForUsersWithDefaultPi(piUser, other);
+    logoutAndLoginAs(piUser);
+    shareRecordWithUser(piUser, anySDoc, other);
     logoutCurrUserAndLoginAs(other.getUsername(), TESTPASSWD);
     // now we get the user's name, who has locked the record
     AjaxReturnObject<UserPublicInfo> aro =
@@ -189,7 +193,7 @@ public class SDocController2IT extends RealTransactionSpringTestBase {
     StructuredDocument sd = createDocumentInFolder(root, createAnyForm(user), user);
 
     // return null as noone is yet editing
-    assertNull(controller.getOtherUserEditingRecord(sd.getId(), mockPrincipal).getData());
+    assertNull(controller.getOtherUserEditingRecord(sd.getId(), principal).getData());
 
     // and now make sure we can edit
     recordMgr.requestRecordEdit(sd.getId(), user, anySessionTracker());
@@ -211,7 +215,8 @@ public class SDocController2IT extends RealTransactionSpringTestBase {
     StructuredDocument sd = createDocumentInFolder(root, createAnyForm(u), u);
 
     // return null as noone is yet editing
-    assertNull(controller.getOtherUserEditingRecord(sd.getId(), mockPrincipal).getData());
+    Principal principal = u::getUsername;
+    assertNull(controller.getOtherUserEditingRecord(sd.getId(), principal).getData());
 
     // and now make sure we can edit
     recordMgr.requestRecordEdit(sd.getId(), u, anySessionTracker());

@@ -91,7 +91,7 @@ public class GalleryFilestoresApiController extends GalleryFilestoresBaseApiCont
       throws IOException {
 
     assertFilestoresApiEnabled(user);
-    NfsFileStore filestore = nfsManager.getNfsFileStore(filestoreId);
+    NfsFileStore filestore = getOwnedFilestoreOrNotFound(filestoreId, user);
     NfsFileSystem filesystem = filestore.getFileSystem();
     NfsClient nfsClient = getNfsClientForUserAndFilesystem(user, filesystem);
 
@@ -123,7 +123,8 @@ public class GalleryFilestoresApiController extends GalleryFilestoresBaseApiCont
       @RequestAttribute(name = "user") User user) {
 
     assertFilestoresApiEnabled(user);
-    assertItemReadableWithOwnLogin(user, filestoreId, remotePath);
+    NfsFileStore filestore = getOwnedFilestoreOrNotFound(filestoreId, user);
+    assertItemReadableWithOwnLogin(user, filestore, remotePath);
     return nfsFieldLinkManager.getLinkedDocuments(filestoreId, remotePath, user).stream()
         .map(ApiGalleryFilestoreLinkedDocument::new)
         .toList();
@@ -133,13 +134,12 @@ public class GalleryFilestoresApiController extends GalleryFilestoresBaseApiCont
    * The link index spans every user's filestores, so on filesystems with per-user logins the
    * caller's own login must read the item: a folder must browse, a file must open. Listing the
    * parent tells which it is, since some backends (SFTP) list a file the caller cannot open.
-   * Filesystems without per-user logins are gated by their allowlists alone, and an unknown
-   * filestore is left to the lookup's 404.
+   * Filesystems without per-user logins are gated by their allowlists alone. The caller has already
+   * been verified as the filestore owner before this check.
    */
-  private void assertItemReadableWithOwnLogin(User user, Long filestoreId, String remotePath) {
-    NfsFileStore filestore = nfsManager.getNfsFileStore(filestoreId);
-    if (filestore == null
-        || NfsAuthenticationType.NONE.equals(filestore.getFileSystem().getAuthType())) {
+  private void assertItemReadableWithOwnLogin(
+      User user, NfsFileStore filestore, String remotePath) {
+    if (NfsAuthenticationType.NONE.equals(filestore.getFileSystem().getAuthType())) {
       return;
     }
     NfsClient client = getNfsClientForUserAndFilesystem(user, filestore.getFileSystem());
@@ -164,7 +164,7 @@ public class GalleryFilestoresApiController extends GalleryFilestoresBaseApiCont
     } catch (IOException | RuntimeException e) {
       log.warn(
           "Filestore {} item {} not readable for {}: {}",
-          filestoreId,
+          filestore.getId(),
           remotePath,
           user.getUsername(),
           e.getMessage());
@@ -226,7 +226,7 @@ public class GalleryFilestoresApiController extends GalleryFilestoresBaseApiCont
       throw new IllegalArgumentException(getMessage("netFileStores.errors.missingRemotePathOrId"));
     }
 
-    NfsFileStore filestore = nfsManager.getNfsFileStore(filestoreId);
+    NfsFileStore filestore = getOwnedFilestoreOrNotFound(filestoreId, user);
     NfsFileSystem filesystem = filestore.getFileSystem();
     NfsClient nfsClient = getNfsClientForUserAndFilesystem(user, filesystem);
 
@@ -272,17 +272,18 @@ public class GalleryFilestoresApiController extends GalleryFilestoresBaseApiCont
       @PathVariable Long filestoreId, @RequestAttribute(name = "user") User user) {
 
     assertFilestoresApiEnabled(user);
-    NfsFileStore filestore = nfsManager.getNfsFileStore(filestoreId);
-    assertFilestoreOwnedByUser(filestoreId, user, filestore);
+    NfsFileStore filestore = getOwnedFilestoreOrNotFound(filestoreId, user);
 
     nfsManager.markFileStoreAsDeleted(filestore);
   }
 
-  private void assertFilestoreOwnedByUser(Long filestoreId, User user, NfsFileStore filestore) {
-    if (filestore == null || !user.getUsername().equals(filestore.getUser().getUsername())) {
+  private NfsFileStore getOwnedFilestoreOrNotFound(Long filestoreId, User user) {
+    NfsFileStore filestore = nfsManager.getNfsFileStoreForUser(filestoreId, user);
+    if (filestore == null) {
       throw new NotFoundException(
           "Filestore '" + filestoreId + "' not found " + "or not accessible to the user");
     }
+    return filestore;
   }
 
   @Override

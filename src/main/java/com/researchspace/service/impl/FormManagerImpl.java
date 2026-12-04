@@ -228,6 +228,7 @@ public class FormManagerImpl extends AbstractFormManagerImpl<RSForm> implements 
   public RSForm copy(Long formID, final User user, final IFormCopyPolicy<RSForm> policy) {
     log.info("Copying form with ID {}", formID);
     RSForm original = get(formID, user);
+    permissionUtils.assertIsPermitted(original, PermissionType.READ, user, "copy form");
     RSForm copy = original.copy(policy);
     copy.setIconId(original.getIconId());
     if (!policy.isKeepOriginalOwnerInCopy()) {
@@ -335,7 +336,9 @@ public class FormManagerImpl extends AbstractFormManagerImpl<RSForm> implements 
 
   public void abandonUpdateForm(long tempFormId, User user) {
     RSForm temp = get(tempFormId, user);
+    permissionUtils.assertIsPermitted(temp, PermissionType.WRITE, user, "abandon form update");
     RSForm orig = formDao.getOriginalFromTemporaryForm(tempFormId);
+    permissionUtils.assertIsPermitted(orig, PermissionType.WRITE, user, "abandon form update");
     for (FieldForm originals : orig.getFieldForms()) {
       originals.setTempFieldForm(null);
     }
@@ -351,8 +354,13 @@ public class FormManagerImpl extends AbstractFormManagerImpl<RSForm> implements 
   @Override
   public RSForm updateVersion(Long tempFormId, User user) {
     RSForm temp = get(tempFormId, user);
+    permissionUtils.assertIsPermitted(temp, PermissionType.WRITE, user, "update form version");
     RSForm orig = formDao.getOriginalFromTemporaryForm(tempFormId);
-    if (orig == null || orig.isSystemForm()) {
+    if (orig == null) {
+      return null;
+    }
+    permissionUtils.assertIsPermitted(orig, PermissionType.WRITE, user, "update form version");
+    if (orig.isSystemForm()) {
       log.error("Cannot update version of a system form!");
       return null;
     }
@@ -385,8 +393,9 @@ public class FormManagerImpl extends AbstractFormManagerImpl<RSForm> implements 
   }
 
   @Override
-  public RSForm saveFormTag(Long formId, String tagtext) {
+  public RSForm saveFormTag(Long formId, String tagtext, User user) {
     RSForm form = formDao.get(formId);
+    permissionUtils.assertIsPermitted(form, PermissionType.WRITE, user, "tag form");
     form.setTags(tagtext);
     return formDao.save(form);
   }

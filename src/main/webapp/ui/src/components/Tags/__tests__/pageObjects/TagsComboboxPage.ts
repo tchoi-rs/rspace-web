@@ -1,5 +1,10 @@
 import { type Locator, page } from "vitest/browser";
 
+/** FontAwesome's spinner has no stable accessible name, so this is the one CSS-only locator. */
+function css(selector: string): Locator {
+  return (page.elementLocator(document.body) as unknown as { locator(s: string): Locator }).locator(`css=${selector}`);
+}
+
 /**
  * Page object for the ontologies TagsCombobox, opened via AddTag's "Add Tag"
  * chip. Locator getters only; actions are async; no assertions.
@@ -17,6 +22,10 @@ export class TagsComboboxPage {
   /** The react-window scroll container (a <ul> with role=listbox from useAutocomplete). */
   get listbox(): Locator {
     return page.getByRole("listbox");
+  }
+
+  get loadingSpinner(): Locator {
+    return css('[data-icon="spinner"]');
   }
 
   option(name: string | RegExp): Locator {

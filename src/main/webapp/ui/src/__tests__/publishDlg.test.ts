@@ -7,7 +7,11 @@ import { legacyMsg } from "@/__tests__/helpers/legacyI18n";
 type Section = "internet" | "link";
 type Handler = () => void;
 type DialogOptions = { open: (this: object) => void; buttons: Array<{ click: (this: object) => void }> };
-type AccordionOptions = { activate: (event: object, ui: { oldHeader: object; newPanel: object }) => void };
+type AccordionUi = { oldHeader: object; newHeader: object; newPanel: object };
+type AccordionOptions = {
+  beforeActivate: (event: object, ui: AccordionUi) => void;
+  activate: (event: object, ui: AccordionUi) => void;
+};
 type AjaxRequest = { url: string; data: string };
 
 const SECTIONS = {
@@ -61,7 +65,7 @@ class FakeElement {
   }
 }
 
-function loadPublishDialog() {
+function loadPublishDialog({ internetSection = true }: { internetSection?: boolean } = {}) {
   const elements = new Map<string, FakeElement>();
   const handlers = new Map<string, Handler>();
   const document = {};
@@ -98,11 +102,17 @@ function loadPublishDialog() {
     }
     if (target === dialog) {
       return {
-        find: () => ({
-          accordion: (options: AccordionOptions) => {
-            accordionOptions = options;
-          },
-        }),
+        find: (selector: string) => {
+          if (selector === "#publishPublicHeader") return { length: internetSection ? 1 : 0 };
+          if (selector === ".accordion") {
+            return {
+              accordion: (options: AccordionOptions) => {
+                accordionOptions = options;
+              },
+            };
+          }
+          throw new Error(`Unexpected dialog selector: ${selector}`);
+        },
         data: () => undefined,
         dialog: () => {
           dialogClosed = true;
@@ -159,12 +169,25 @@ function loadPublishDialog() {
     clickPublish() {
       dialogOptions?.buttons[1]?.click.call(dialog);
     },
-    /** The accordion reports a section switch only once its animation has finished. */
-    finishSwitchingSection(from: Section, to: Section) {
-      accordionOptions?.activate(
+    startSwitchingSection(from: Section, to: Section) {
+      accordionOptions?.beforeActivate(
         {},
-        { oldHeader: { id: SECTIONS[from].header }, newPanel: { confirmation: SECTIONS[to].confirmation } },
+        {
+          oldHeader: { id: SECTIONS[from].header },
+          newHeader: { id: SECTIONS[to].header },
+          newPanel: { confirmation: SECTIONS[to].confirmation },
+        },
       );
+    },
+    /** The accordion reports activation only once its animation has finished. */
+    finishSwitchingSection(from: Section, to: Section) {
+      const ui = {
+        oldHeader: { id: SECTIONS[from].header },
+        newHeader: { id: SECTIONS[to].header },
+        newPanel: { confirmation: SECTIONS[to].confirmation },
+      };
+      accordionOptions?.beforeActivate({}, ui);
+      accordionOptions?.activate({}, ui);
     },
   };
 }
@@ -194,6 +217,16 @@ describe("publish dialog", () => {
     expect(publishButton.disabled).toBe(true);
   });
 
+  it("invalidates the previous mode as soon as switching starts", () => {
+    const { publishButton, typeConfirmation, startSwitchingSection } = loadPublishDialog();
+    typeConfirmation("internet", "confirm");
+    expect(publishButton.disabled).toBe(false);
+
+    startSwitchingSection("internet", "link");
+
+    expect(publishButton.disabled).toBe(true);
+  });
+
   it("disables Publish and clears the confirmed label when the confirmation is edited to something else", () => {
     const { publishButton, typeConfirmation, confirmedLabel } = loadPublishDialog();
 
@@ -205,9 +238,11 @@ describe("publish dialog", () => {
   });
 
   it("publishes by link only when only the link section is confirmed", () => {
-    const { typeConfirmation, fillSection, clickPublish, ajaxRequests, isDialogClosed } = loadPublishDialog();
+    const { typeConfirmation, fillSection, finishSwitchingSection, clickPublish, ajaxRequests, isDialogClosed } =
+      loadPublishDialog();
     fillSection("internet", "internet summary", false);
     fillSection("link", "link summary", true);
+    finishSwitchingSection("internet", "link");
     typeConfirmation("link", "CONFIRM");
 
     clickPublish();
@@ -215,10 +250,25 @@ describe("publish dialog", () => {
     expect(ajaxRequests).toHaveLength(1);
     expect(JSON.parse(ajaxRequests[0].data)).toEqual({
       idsToShare: [1],
-      values: [{ publicationSummary: "link summary", displayContactDetails: true, publishOnInternet: false }],
+      values: [{ publicationSummary: "link summary", displayContactDetails: true }],
       publish: true,
+      publicationMode: "LINK",
     });
     expect(isDialogClosed()).toBe(true);
+  });
+
+  it("publishes by link when the link section is the only section rendered", () => {
+    const { typeConfirmation, fillSection, clickPublish, ajaxRequests } = loadPublishDialog({ internetSection: false });
+    fillSection("link", "link-only summary", true);
+    typeConfirmation("link", "confirm");
+
+    clickPublish();
+
+    expect(ajaxRequests).toHaveLength(1);
+    expect(JSON.parse(ajaxRequests[0].data)).toMatchObject({
+      values: [{ publicationSummary: "link-only summary", displayContactDetails: true }],
+      publicationMode: "LINK",
+    });
   });
 
   it("publishes on the internet when the internet section is confirmed", () => {
@@ -230,9 +280,10 @@ describe("publish dialog", () => {
     clickPublish();
 
     expect(ajaxRequests).toHaveLength(1);
-    expect(JSON.parse(ajaxRequests[0].data).values).toEqual([
-      { publicationSummary: "internet summary", displayContactDetails: false, publishOnInternet: true },
-    ]);
+    expect(JSON.parse(ajaxRequests[0].data)).toMatchObject({
+      values: [{ publicationSummary: "internet summary", displayContactDetails: false }],
+      publicationMode: "INTERNET",
+    });
   });
 
   it("sends nothing when no section is confirmed", () => {

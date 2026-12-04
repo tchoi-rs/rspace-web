@@ -40,4 +40,22 @@ describe("fetchAdditionalInfo", () => {
      */
     expect(firstCallDone).toBe(true);
   });
+
+  test("clears loading when the locations image request fails", async () => {
+    const container = makeMockContainer({ cType: "IMAGE" });
+    vi.spyOn(InvApiService, "query").mockResolvedValue({
+      data: containerAttrs({ cType: "IMAGE" }),
+      status: 200,
+      statusText: "OK",
+      headers: {},
+      config: {} as AxiosRequestConfig,
+    } as AxiosResponse);
+    vi.spyOn(container, "fetchImage").mockImplementation((name) =>
+      name === "locationsImage" ? Promise.reject(new Error("image unavailable")) : Promise.resolve(null),
+    );
+
+    await expect(container.fetchAdditionalInfo()).rejects.toThrow("image unavailable");
+
+    expect(container.loading).toBe(false);
+  });
 });

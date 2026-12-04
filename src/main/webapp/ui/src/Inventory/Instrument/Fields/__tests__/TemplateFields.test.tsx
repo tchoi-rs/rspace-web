@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import "@/__tests__/__mocks__/matchMedia";
 import { ThemeProvider } from "@mui/material/styles";
 import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 
 import { makeMockInstrument } from "@/stores/models/__tests__/InstrumentModel/mocking";
 import materialTheme from "@/theme";
@@ -28,6 +29,13 @@ vi.mock("@/Inventory/components/Fields/Link/useLinkTargetSummary", () => ({
 // Version-lock dialog fetches revision history; stub with a no-op.
 vi.mock("@/Inventory/components/Fields/Link/VersionLockDialog", () => ({
   default: () => null,
+}));
+vi.mock("@/components/Inputs/TimeField", () => ({
+  default: ({ onChange, value }: { onChange: (event: { target: { value: string } }) => void; value: string }) => (
+    <input aria-label="time field" value={value} onChange={onChange} />
+  ),
+  isValidTimeFieldValue: (value: string | null) =>
+    value === null || value === "" || /^([01]\d|2[0-3]):[0-5]\d$/.test(value),
 }));
 // LinkField has its own tests; stub it so we can assert it is used for the committed-link
 // display without pulling in its info/version dialog chain.
@@ -103,5 +111,37 @@ describe("TemplateFields -- link field", () => {
     expect(screen.getByTestId("link-field-display")).toBeInTheDocument();
     expect(screen.getByText("References")).toBeInTheDocument();
     expect(screen.getByText("SA20")).toBeInTheDocument();
+  });
+});
+
+describe("TemplateFields -- number and time validation", () => {
+  it("keeps a valid decimal number valid", async () => {
+    const user = userEvent.setup();
+    const instrument = makeMockInstrument({
+      fields: [{ ...LINK_FIELD_ATTRS, name: "Decimal", type: "number", content: "2" }],
+    });
+    instrument.currentlyEditableFields.add("fields");
+    renderTemplateFields(instrument);
+
+    const input = screen.getByDisplayValue("2");
+    await user.clear(input);
+    await user.type(input, "12.5");
+
+    expect(instrument.fields[0].error).toBe(false);
+  });
+
+  it("accepts a valid HH:mm time", async () => {
+    const user = userEvent.setup();
+    const instrument = makeMockInstrument({
+      fields: [{ ...LINK_FIELD_ATTRS, name: "Start time", type: "time", content: "10:00" }],
+    });
+    instrument.currentlyEditableFields.add("fields");
+    renderTemplateFields(instrument);
+
+    const input = screen.getByRole("textbox", { name: "time field" });
+    await user.clear(input);
+    await user.type(input, "12:34");
+
+    expect(instrument.fields[0].error).toBe(false);
   });
 });

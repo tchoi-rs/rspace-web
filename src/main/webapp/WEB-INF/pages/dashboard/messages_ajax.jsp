@@ -150,7 +150,7 @@
                     </td>
                     <td id="mid" valign="top" class="mainMessage">
                         <div class="messageContent" style="font-size: 1em">
-                            ${message.message}
+                            <c:out value="${message.message}" />
                         </div>
                         <div style="width:100%;text-align:right;padding-top:20px;">
                           <c:choose>

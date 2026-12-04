@@ -54,10 +54,12 @@ const DmpSelector = observer(
     state,
     handleSwitch,
     repo,
+    onSelectedPlansChange,
   }: {
     state: { selectedPlans: Array<DMPUserInternalId>; linkDMP: boolean };
     handleSwitch: (foo: "linkDMP") => (event: { target: { checked: boolean } }) => void;
     repo: Repo;
+    onSelectedPlansChange: () => void;
   }) => {
     const { t } = useTranslation("workspace");
     const addSelectedPlan = (id: DMPUserInternalId) => {
@@ -65,6 +67,7 @@ const DmpSelector = observer(
         runInAction(() => {
           state.selectedPlans = [...state.selectedPlans, id];
         });
+        onSelectedPlansChange();
       }
     };
 
@@ -72,6 +75,7 @@ const DmpSelector = observer(
       runInAction(() => {
         state.selectedPlans = state.selectedPlans.filter((planId) => planId !== id);
       });
+      onSelectedPlansChange();
     };
 
     return mapNullable(
@@ -121,6 +125,13 @@ function ExportRepo({
   fetchTags,
 }: ExportRepoArgs): React.ReactNode {
   const { t } = useTranslation("workspace");
+  const selectedRepo = repoList[repoDetails.repoChoice] ?? repoList[0];
+  const restoredLicenseIndex = Math.max(
+    0,
+    selectedRepo.license.licenses.findIndex(
+      ({ licenseDefinition }) => licenseDefinition.name === repoDetails.meta.licenseName,
+    ),
+  );
   const [state] = useState(
     observable({
       inputValidations: STANDARD_VALIDATIONS,
@@ -129,13 +140,13 @@ function ExportRepo({
       title: repoDetails.meta.title,
       description: repoDetails.meta.description,
       subject: repoDetails.meta.subject,
-      license: 0,
+      license: restoredLicenseIndex,
       publish: repoDetails.meta.publish,
       authors: repoDetails.meta.authors,
       contacts: repoDetails.meta.contacts,
       otherProperties: {},
-      linkDMP: false,
-      selectedPlans: [] as Array<DMPUserInternalId>,
+      linkDMP: repoDetails.selectedDMPs.length > 0,
+      selectedPlans: [...repoDetails.selectedDMPs],
       crossrefFunders: [] as Array<{ name: string }>,
       selectedFunder: {},
       tags: [] as Array<Tag>,
@@ -335,7 +346,12 @@ function ExportRepo({
       <Grid>
         {repo.repoName === "app.dryad" && (
           <>
-            <DmpSelector state={state} handleSwitch={handleSwitch} repo={repo} />
+            <DmpSelector
+              state={state}
+              handleSwitch={handleSwitch}
+              repo={repo}
+              onSelectedPlansChange={updateRemoteConfig}
+            />
             <DryadRepo
               repo={repo}
               handleChange={handleChange}
@@ -352,7 +368,12 @@ function ExportRepo({
         )}
         {repo.repoName === "app.dataverse" && (
           <>
-            <DmpSelector state={state} handleSwitch={handleSwitch} repo={repo} />
+            <DmpSelector
+              state={state}
+              handleSwitch={handleSwitch}
+              repo={repo}
+              onSelectedPlansChange={updateRemoteConfig}
+            />
             <DataverseRepo
               repo={repo}
               handleChange={handleChange}
@@ -380,7 +401,12 @@ function ExportRepo({
         )}
         {repo.repoName === "app.figshare" && (
           <>
-            <DmpSelector state={state} handleSwitch={handleSwitch} repo={repo} />
+            <DmpSelector
+              state={state}
+              handleSwitch={handleSwitch}
+              repo={repo}
+              onSelectedPlansChange={updateRemoteConfig}
+            />
             <FigshareRepo
               repo={repo}
               handleChange={handleChange}
@@ -399,7 +425,12 @@ function ExportRepo({
         )}
         {repo.repoName === "app.zenodo" && (
           <>
-            <DmpSelector state={state} handleSwitch={handleSwitch} repo={repo} />
+            <DmpSelector
+              state={state}
+              handleSwitch={handleSwitch}
+              repo={repo}
+              onSelectedPlansChange={updateRemoteConfig}
+            />
             <ZenodoRepo
               handleChange={handleChange}
               updatePeople={updatePeople}

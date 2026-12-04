@@ -27,6 +27,13 @@ public interface NfsManager {
 
   NfsFileStore getNfsFileStore(Long id);
 
+  /**
+   * Loads a saved filestore handle only when it belongs to {@code user}. Missing, deleted, or
+   * another user's handles are returned as {@code null} so callers can use a non-enumerating
+   * not-found response.
+   */
+  NfsFileStore getNfsFileStoreForUser(Long id, User user);
+
   void saveNfsFileStore(NfsFileStore fileStore);
 
   NfsFileStore createAndSaveNewFileStore(

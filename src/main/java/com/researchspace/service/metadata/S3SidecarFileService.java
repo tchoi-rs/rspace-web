@@ -58,7 +58,7 @@ public class S3SidecarFileService {
 
   /** Composes and returns a sidecar for the folder without writing anything. */
   public GeneratedSidecarFile preview(Long filestoreId, String folderPath, User user) {
-    NfsFileStore filestore = loadS3Filestore(filestoreId);
+    NfsFileStore filestore = loadS3Filestore(filestoreId, user);
     aclChecker.assertCanRead(user, filestore.getFileSystem());
     S3Utilities s3 = s3UtilitiesFactory.createS3UtilitiesForNfsConnector(filestore.getFileSystem());
     return compose(s3, prefixFor(filestore, folderPath), user, filestore.getFileSystem());
@@ -66,7 +66,7 @@ public class S3SidecarFileService {
 
   /** Composes a sidecar, writes it into the folder, and records the action in the audit trail. */
   public GeneratedSidecarFile save(Long filestoreId, String folderPath, User user) {
-    NfsFileStore filestore = loadS3Filestore(filestoreId);
+    NfsFileStore filestore = loadS3Filestore(filestoreId, user);
     aclChecker.assertCanWrite(user, filestore.getFileSystem());
     S3Utilities s3 = s3UtilitiesFactory.createS3UtilitiesForNfsConnector(filestore.getFileSystem());
     String prefix = prefixFor(filestore, folderPath);
@@ -119,8 +119,6 @@ public class S3SidecarFileService {
     files.forEach(file -> paths.add(file.key()));
     List<String> globalIds =
         nfsFieldLinkManager.getLinkedDocuments(fileSystem, paths, user).stream()
-            // documents the user cannot read come back as placeholders without a Global ID
-            .filter(info -> info.getOid() != null)
             .map(info -> info.getOid().getIdString())
             .toList();
     if (globalIds.isEmpty()) {
@@ -146,8 +144,8 @@ public class S3SidecarFileService {
   }
 
   // The sidecar endpoints are S3-only; an unknown or non-S3 filestore is a 404, not a 500.
-  private NfsFileStore loadS3Filestore(Long filestoreId) {
-    NfsFileStore filestore = nfsManager.getNfsFileStore(filestoreId);
+  private NfsFileStore loadS3Filestore(Long filestoreId, User user) {
+    NfsFileStore filestore = nfsManager.getNfsFileStoreForUser(filestoreId, user);
     if (filestore == null) {
       throw new NotFoundException(
           messages.getMessage(

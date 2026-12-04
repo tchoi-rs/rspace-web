@@ -769,6 +769,9 @@ public class StructuredDocumentController extends BaseController {
   @ResponseBody
   public AjaxReturnObject<UserPublicInfo> getOtherUserEditingRecord(
       @RequestParam("recordId") long recordId, Principal principal) {
+    User subject = getUserByUsername(principal.getName());
+    BaseRecord record = baseRecordManager.getSafeNull(recordId).orElse(null);
+    assertAuthorisation(subject, record, PermissionType.READ);
     String currEditor = tracker.getEditingUserForRecord(recordId);
     if (currEditor != null && !currEditor.equals(principal.getName())) {
       User rc = userManager.getUserByUsername(currEditor);

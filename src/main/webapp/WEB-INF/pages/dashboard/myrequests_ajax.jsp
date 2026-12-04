@@ -98,7 +98,7 @@
                                 </c:otherwise>
                             </c:choose>
                             <c:if test="${not empty message.message }">
-                                <spring:message code="notifications.withMessage"/> <br /> ${message.message}
+                                <spring:message code="notifications.withMessage"/> <br /> <c:out value="${message.message}" />
                             </c:if>
                         </span>
                     </div>

@@ -2,6 +2,47 @@
 var context;
 var draggedImage;
 
+function getSketchTemplateNamespace() {
+  var userId = String(parent.currentUserId || "");
+  if (!/^\d+$/.test(userId)) {
+    throw new Error("Unable to identify the current user for sketch templates");
+  }
+  return "rspace:sketch:v1:user:" + userId;
+}
+
+function getSketchTemplateIndexKey() {
+  return getSketchTemplateNamespace() + ":index";
+}
+
+function getSketchTemplateKeys() {
+  try {
+    var keys = JSON.parse(localStorage.getItem(getSketchTemplateIndexKey()) || "[]");
+    var prefix = getSketchTemplateNamespace() + ":template:";
+    return Array.isArray(keys)
+      ? keys.filter(function (key) { return typeof key === "string" && key.indexOf(prefix) === 0; })
+      : [];
+  } catch (e) {
+    return [];
+  }
+}
+
+function updateSketchTemplateKeys(keys) {
+  localStorage.setItem(getSketchTemplateIndexKey(), JSON.stringify(keys));
+}
+
+function getSketchTemplateStorageKey(templateIndex) {
+  return getSketchTemplateNamespace() + ":template:" + templateIndex;
+}
+
+function deleteSketchTemplate(storageKey) {
+  var templateKeys = getSketchTemplateKeys();
+  if (templateKeys.indexOf(storageKey) === -1) {
+    return;
+  }
+  localStorage.removeItem(storageKey);
+  updateSketchTemplateKeys(templateKeys.filter(function (key) { return key !== storageKey; }));
+}
+
 var sketchDialog = {
   init: function (ed) {
     this.fieldId = ed.id.split("_")[1];
@@ -57,18 +98,14 @@ var sketchDialog = {
     }
 
     if (url != null) {
-      $.ajaxSetup({ async: false });
-      var jxqr = $.get(url, data,
-        function (result) {
-          if (result != null && result.data != "") {
-            listElem = result.data;
-          }
-        }, "json");
+      var jxqr = $.ajax({ url: url, data: data, dataType: "json", method: "GET", async: false });
+      jxqr.done(function (result) {
+        if (result != null && result.data != "") {
+          listElem = result.data;
+        }
+      });
       jxqr.fail(function () {
         tinymceDialogUtils.showErrorAlert(tinymceDialogUtils.msg("legacyjs.tinymce.sketch.loadAnnotationsFailed"));
-      });
-      jxqr.always(function () {
-        $.ajaxSetup({ async: true });
       });
     }
 
@@ -127,16 +164,16 @@ var sketchDialog = {
           alert(error);
           return;
         }
-        sketchDialog.addTemplate(data, templateIndex);
+        sketchDialog.addTemplate(data, templateIndex, getSketchTemplateStorageKey(templateIndex));
       });
     });
 
     $("#delete-template").on("click", function (e) {
       $(this).prop("disabled", true);
       $("input[type=checkbox][name=template-input]:checked").each(function () {
-        var templateIndex = $(this).attr('id').split('-')[1];
-        $("#div-" + templateIndex).remove();
-        localStorage.removeItem("template-" + templateIndex);
+        var storageKey = $(this).attr("data-storage-key");
+        $(this).closest("div").remove();
+        deleteSketchTemplate(storageKey);
       });
     });
 
@@ -176,7 +213,7 @@ var sketchDialog = {
 
     sketchDialog.listTemplates(function (templates, error) {
       for (var i = 0; i < templates.length; i++) {
-        sketchDialog.addTemplate(templates[i], i);
+        sketchDialog.addTemplate(templates[i].data, i, templates[i].storageKey);
       }
     });
   },
@@ -192,13 +229,10 @@ var sketchDialog = {
 	 * 
 	 */
   calculateNextIndex: function () {
-    var templateKeys = [];
-    for (var key in localStorage) {
-      if (key.indexOf("template") !== -1) {
-        templateKeys.push(key);
-      }
-    }
-    return templateKeys.length === 0 ? 0 : (parseInt(templateKeys[templateKeys.length - 1].split('-')[1]) + 1);
+    var indexes = getSketchTemplateKeys().map(function (key) {
+      return parseInt(key.substring(key.lastIndexOf(":") + 1), 10);
+    }).filter(function (index) { return Number.isInteger(index); });
+    return indexes.length === 0 ? 0 : Math.max.apply(null, indexes) + 1;
   },
 
   addImageAsBackgroundNode: function (src) {
@@ -218,7 +252,7 @@ var sketchDialog = {
 	/*
 	 * a function to add an image to the template selector
 	 */
-  addImageTool: function (urlOrCanvas, templateIndex, actionfn) {
+  addImageTool: function (urlOrCanvas, templateIndex, actionfn, storageKey) {
     var img;
     if (typeof urlOrCanvas === "string") {
       img = document.createElement("img");
@@ -235,6 +269,9 @@ var sketchDialog = {
     checkbox.type = 'checkbox';
     checkbox.id = 'template-' + templateIndex;
     checkbox.name = 'template-input';
+    if (storageKey) {
+      checkbox.setAttribute("data-storage-key", storageKey);
+    }
     div.appendChild(checkbox);
 
     $("#template-editorSketch").append(div);
@@ -330,7 +367,7 @@ var sketchDialog = {
 	/*
 	 * Adds the template to the template tool
 	 */
-  addTemplate: function (data, templateIndex) {
+  addTemplate: function (data, templateIndex, storageKey) {
     // render to an image and add to templates
     var canvas = Zwibbler.createPreview(data, {
       width: 100,
@@ -345,7 +382,7 @@ var sketchDialog = {
        * We have to getSelectedNodes() and use translateNode(id,x,y) to
        * move every selected node to the new position.
        */
-    });
+    }, storageKey);
   },
 
   offsetOf: function (e) {
@@ -374,7 +411,13 @@ var sketchDialog = {
 	 * doneFn: a function to call when done. Pass null if successful, or an error message.
 	 */
   storeTemplate: function (data, templateIndex, doneFn) {
-    localStorage["template-" + templateIndex] = data;
+    var storageKey = getSketchTemplateStorageKey(templateIndex);
+    localStorage.setItem(storageKey, data);
+    var templateKeys = getSketchTemplateKeys();
+    if (templateKeys.indexOf(storageKey) === -1) {
+      templateKeys.push(storageKey);
+      updateSketchTemplateKeys(templateKeys);
+    }
     // simulate a delay
     setTimeout(function () {
       // If there's an error, pass a string to doneFn
@@ -393,9 +436,11 @@ var sketchDialog = {
 	 */
   listTemplates: function (doneFn) {
     var templates = [];
-    for (var i = 0; i < localStorage.length; i++) {
-      if (localStorage.key(i).indexOf("template-") === 0) {
-        templates.push(localStorage.getItem(localStorage.key(i)));
+    var templateKeys = getSketchTemplateKeys();
+    for (var i = 0; i < templateKeys.length; i++) {
+      var data = localStorage.getItem(templateKeys[i]);
+      if (data !== null) {
+        templates.push({ data: data, storageKey: templateKeys[i] });
       }
     }
     // console.log(templates);

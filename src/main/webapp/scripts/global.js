@@ -1655,13 +1655,20 @@ RS.openInNewWindow = function (url) {
 RS.openOauthAuthorizationWindow = function (url, redirect_uri, successElemSelector, onSuccess) {
   var newWindowPromise = RS.openInNewWindow(url);
   newWindowPromise.done(function (authWindow) {
+    var timeoutTimer;
     var pollTimer = window.setInterval(function () {
+      if (!authWindow || authWindow.closed) {
+        window.clearInterval(pollTimer);
+        window.clearTimeout(timeoutTimer);
+        return;
+      }
       try {
         // trying to check content will throw Single Origin Policy error until redirects are done and user is back on RSpace page
         var url = authWindow.document.URL;
         // if we are here then no exception, and accessed redirect uri
         if (url.indexOf(redirect_uri) > 0 && $(authWindow.document.body).find(successElemSelector).length) {
           window.clearInterval(pollTimer);
+          window.clearTimeout(timeoutTimer);
           onSuccess(authWindow);
           authWindow.close();
         }
@@ -1669,6 +1676,9 @@ RS.openOauthAuthorizationWindow = function (url, redirect_uri, successElemSelect
         // expected Single Origin Policy errors until authorization complete
       }
     }, 1000);
+    timeoutTimer = window.setTimeout(function () {
+      window.clearInterval(pollTimer);
+    }, 5 * 60 * 1000);
   });
 };
 
@@ -1864,7 +1874,10 @@ RS.initAndOpenNetFileInfoDialog = function ($link) {
     var fileStoreId = relPath.substr(0, sepId);
     var relFilePath = relPath.substr(sepId + 1);
 
-    var jqxhr = $.get('/netFiles/ajax/nfsFileStoreInfo', { fileStoreId: fileStoreId });
+    var jqxhr = $.get('/netFiles/ajax/nfsFileStoreInfo', {
+      fileStoreId: fileStoreId,
+      remotePath: relFilePath
+    });
 
     var $newInfoPanel = $('.nfsFileInfoPanel');
     jqxhr.done(function (result) {
@@ -2512,10 +2525,18 @@ RS.getVersionIdFromGlobalId = function (globalId) {
 /* Returns URL to view a document */
 function getDocumentViewUrl(notebookId, recordId, grandParentId, withSettingsKey) {
   if (notebookId) {
-    return "/notebookEditor/" + notebookId +
-        (grandParentId ? "?grandParentId=" + grandParentId : "") +
-        (recordId ? "&initialRecordToDisplay=" + recordId : "") +
-        (withSettingsKey ? "&settingsKey=" + settingsKey : "");
+    var queryParams = new URLSearchParams();
+    if (grandParentId) {
+      queryParams.set("grandParentId", grandParentId);
+    }
+    if (recordId) {
+      queryParams.set("initialRecordToDisplay", recordId);
+    }
+    if (withSettingsKey) {
+      queryParams.set("settingsKey", settingsKey);
+    }
+    var queryString = queryParams.toString();
+    return "/notebookEditor/" + notebookId + (queryString ? "?" + queryString : "");
   } else {
     return "/workspace/editor/structuredDocument/" + recordId +
       (withSettingsKey ? "?settingsKey=" + settingsKey : "");

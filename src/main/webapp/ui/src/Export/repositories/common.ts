@@ -92,11 +92,13 @@ export const DEFAULT_REPO_CONFIG = {
     description: "",
     subject: "",
     licenseName: "",
+    licenseUrl: "",
     authors: [] as Array<Person>,
     contacts: [] as Array<Person>,
     publish: false as boolean,
     otherProperties: {},
   },
+  selectedDMPs: [] as Array<DMPUserInternalId>,
   depositToRepository: false as boolean,
   exportToRaid: false,
 };

@@ -198,7 +198,7 @@ public class IntegrationsHandlerTest {
       verify(userConnectionManager, never())
           .saveWithNewAppConfigElementSet(any(), any(), any(), any(), anyBoolean(), any());
       verify(appCfgMgr, never())
-          .saveAppConfigElementSet(any(), any(), anyBoolean(), any(), anyString());
+          .saveAppConfigElementSetAndReturnSavedSet(any(), any(), anyBoolean(), any(), anyString());
     }
   }
 
@@ -415,10 +415,11 @@ public class IntegrationsHandlerTest {
     Map<String, String> publicSettings =
         Map.of("DATAVERSE_ALIAS", "tenant", "DATAVERSE_URL", "https://dataverse.example");
 
-    handler.saveAppOptions(42L, settings, DATAVERSE_APP_NAME, false, subject);
+    assertEquals(42L, handler.saveAppOptions(42L, settings, DATAVERSE_APP_NAME, false, subject));
 
     verify(appCfgMgr)
-        .saveAppConfigElementSet(publicSettings, 42L, false, subject, App.APP_DATAVERSE);
+        .saveAppConfigElementSetAndReturnSavedSet(
+            publicSettings, 42L, false, subject, App.APP_DATAVERSE);
     ArgumentCaptor<UserConnection> savedConnection = ArgumentCaptor.forClass(UserConnection.class);
     verify(userConnectionManager).save(savedConnection.capture());
     assertEquals(
@@ -436,7 +437,9 @@ public class IntegrationsHandlerTest {
 
     handler.saveAppOptions(42L, settings, MSTEAMS_APP_NAME, false, subject);
 
-    verify(appCfgMgr).saveAppConfigElementSet(publicSettings, 42L, false, subject, App.APP_MSTEAMS);
+    verify(appCfgMgr)
+        .saveAppConfigElementSetAndReturnSavedSet(
+            publicSettings, 42L, false, subject, App.APP_MSTEAMS);
     ArgumentCaptor<UserConnection> savedConnection = ArgumentCaptor.forClass(UserConnection.class);
     verify(userConnectionManager).save(savedConnection.capture());
     assertEquals(
@@ -478,10 +481,9 @@ public class IntegrationsHandlerTest {
   public void nonBlankCredentialsAllowNewConfigurations() {
     AppConfigElementSet configSet = new AppConfigElementSet();
     ReflectionTestUtils.setField(configSet, "id", 42L);
-    UserAppConfig savedConfig = Mockito.mock(UserAppConfig.class);
-    when(savedConfig.getAppConfigElementSets()).thenReturn(Set.of(configSet));
-    when(appCfgMgr.saveAppConfigElementSet(any(), isNull(), eq(false), eq(subject), anyString()))
-        .thenReturn(savedConfig);
+    when(appCfgMgr.saveAppConfigElementSetAndReturnSavedSet(
+            any(), isNull(), eq(false), eq(subject), anyString()))
+        .thenReturn(configSet);
 
     Map<String, String> credentials =
         Map.of(
@@ -494,11 +496,15 @@ public class IntegrationsHandlerTest {
       if (DSW_APP_NAME.equals(credential.getKey())) {
         options.put(DSW_ALIAS, "dswAlias");
       }
-      handler.saveAppOptions(null, options, credential.getKey(), false, subject);
+      assertEquals(
+          42L,
+          handler.saveAppOptions(null, options, credential.getKey(), false, subject),
+          "save must return the ID created by this transaction");
     }
 
     verify(appCfgMgr, times(3))
-        .saveAppConfigElementSet(any(), isNull(), eq(false), eq(subject), anyString());
+        .saveAppConfigElementSetAndReturnSavedSet(
+            any(), isNull(), eq(false), eq(subject), anyString());
     verify(userConnectionManager, times(3)).save(any());
   }
 
@@ -555,13 +561,19 @@ public class IntegrationsHandlerTest {
     App app = new App(EGNYTE_APP_NAME, "Egnyte", false);
     UserAppConfig egnyteConfig = new UserAppConfig(subject, app, false);
     when(appCfgMgr.getByAppName("app.egnyte", subject)).thenReturn(egnyteConfig);
+    Map<String, String> expectedOptions = new HashMap<>();
+    expectedOptions.put(EGNYTE_DOMAIN_SETTING, testEgnyteDomain);
+    AppConfigElementSet savedSet = new AppConfigElementSet();
+    ReflectionTestUtils.setField(savedSet, "id", 42L);
+    when(appCfgMgr.saveAppConfigElementSetAndReturnSavedSet(
+            expectedOptions, null, false, subject, "app.egnyte"))
+        .thenReturn(savedSet);
 
     handler.updateIntegrationInfo(subject, info);
 
-    Map<String, String> expectedOptions = new HashMap<>();
-    expectedOptions.put(EGNYTE_DOMAIN_SETTING, testEgnyteDomain);
     Mockito.verify(appCfgMgr, times(1))
-        .saveAppConfigElementSet(expectedOptions, null, false, subject, "app.egnyte");
+        .saveAppConfigElementSetAndReturnSavedSet(
+            expectedOptions, null, false, subject, "app.egnyte");
   }
 
   @Test
@@ -578,7 +590,7 @@ public class IntegrationsHandlerTest {
 
     assertTrue(egnyteConfig.isEnabled());
     Mockito.verify(appCfgMgr, never())
-        .saveAppConfigElementSet(any(), any(), anyBoolean(), any(), anyString());
+        .saveAppConfigElementSetAndReturnSavedSet(any(), any(), anyBoolean(), any(), anyString());
   }
 
   @Test

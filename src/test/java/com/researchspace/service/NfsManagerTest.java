@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 import static org.mockito.ArgumentMatchers.any;
@@ -76,6 +77,24 @@ public class NfsManagerTest extends SpringTransactionalTest {
     assertNotNull(deletedFolder);
     assertTrue(deletedFolder.isDeleted());
     assertThat(nfsMgr.getFileStoreInfosForUser(user)).hasSize(initialFolderCount);
+  }
+
+  @Test
+  public void savedFilestoreHandleIsVisibleOnlyToItsOwner() {
+    User owner = userManager.getUserByUsername(USER);
+    User otherUser = new User("notOwner");
+    nfsMgr.saveNfsFileSystem(testFileSystem);
+    NfsFileStore fileStore = new NfsFileStore();
+    fileStore.setUser(owner);
+    fileStore.setFileSystem(testFileSystem);
+    nfsMgr.saveNfsFileStore(fileStore);
+
+    assertEquals(
+        fileStore.getId(), nfsMgr.getNfsFileStoreForUser(fileStore.getId(), owner).getId());
+    assertNull(nfsMgr.getNfsFileStoreForUser(fileStore.getId(), otherUser));
+
+    nfsMgr.markFileStoreAsDeleted(fileStore);
+    assertNull(nfsMgr.getNfsFileStoreForUser(fileStore.getId(), owner));
   }
 
   @Test
@@ -189,5 +208,40 @@ public class NfsManagerTest extends SpringTransactionalTest {
         nfsMgr.createAndSaveNewFileStore(
             testSambaFileSystem.getId(), "smbj path format", "/BE/", user);
     assertEquals("/BE", createdFileStore.getPath());
+
+    createdFileStore =
+        nfsMgr.createAndSaveNewFileStore(
+            testSambaFileSystem.getId(),
+            "normalized path",
+            "smb://test.com//samba-folder/./BE/",
+            user);
+    assertEquals("/samba-folder/BE", createdFileStore.getPath());
+
+    assertThrows(
+        IllegalArgumentException.class,
+        () ->
+            nfsMgr.createAndSaveNewFileStore(
+                testSambaFileSystem.getId(), "escaping path", "/samba-folder/../private", user));
+    assertThrows(
+        IllegalArgumentException.class,
+        () ->
+            nfsMgr.createAndSaveNewFileStore(
+                testSambaFileSystem.getId(),
+                "foreign server path",
+                "smb://attacker.example/private",
+                user));
+    assertThrows(
+        IllegalArgumentException.class,
+        () ->
+            nfsMgr.createAndSaveNewFileStore(
+                testSambaFileSystem.getId(), "backslash path", "/samba-folder\\private", user));
+    assertThrows(
+        IllegalArgumentException.class,
+        () ->
+            nfsMgr.createAndSaveNewFileStore(
+                testSambaFileSystem.getId(),
+                "null-byte path",
+                "/samba-folder/" + '\0' + "private",
+                user));
   }
 }

@@ -4,6 +4,7 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import MockAdapter from "axios-mock-adapter";
 import React from "react";
+import { silenceConsole } from "@/__tests__/helpers/silenceConsole";
 import axios from "@/common/axios";
 import * as FetchingData from "../../../util/fetchingData";
 import {
@@ -24,7 +25,7 @@ afterEach(() => {
   mockAxios.reset();
 });
 
-function WrapperComponent() {
+function WrapperComponent({ searchTerm = "" }: { searchTerm?: string }) {
   const listingOf = React.useMemo(
     () => ({
       tag: "section" as const,
@@ -35,7 +36,7 @@ function WrapperComponent() {
   );
   const { galleryListing, refreshListing } = useGalleryListing({
     listingOf,
-    searchTerm: "",
+    searchTerm,
     sortOrder: "DESC",
     orderBy: "modificationDate",
   });
@@ -145,6 +146,72 @@ describe("useGalleryListing", () => {
     expect(getUploadedFilesCalls.length).toBe(2);
     expect(firstPageParams.get("pageNumber")).toBe("0");
     expect(secondPageParams.get("pageNumber")).toBe("1");
+  });
+
+  test("A failed load-more request retries the same page", async () => {
+    const restoreConsole = silenceConsole(["error"], [/.*/]);
+    const user = userEvent.setup();
+    mockAxios
+      .onGet("/gallery/getUploadedFiles", {
+        params: {
+          asymmetricMatch: (params: URLSearchParams) => params.get("pageNumber") === "0",
+        },
+      })
+      .reply(200, page1)
+      .onGet("/gallery/getUploadedFiles", {
+        params: {
+          asymmetricMatch: (params: URLSearchParams) => params.get("pageNumber") === "1",
+        },
+      })
+      .replyOnce(500)
+      .onGet("/gallery/getUploadedFiles", {
+        params: {
+          asymmetricMatch: (params: URLSearchParams) => params.get("pageNumber") === "1",
+        },
+      })
+      .reply(200, page2);
+
+    render(<WrapperComponent />);
+    const loadMore = await screen.findByRole("button", { name: "Load more" });
+    await user.click(loadMore);
+    await waitFor(() => expect(screen.getByRole("button", { name: "Load more" })).toBeVisible());
+    await user.click(screen.getByRole("button", { name: "Load more" }));
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Load more" })).not.toBeInTheDocument());
+
+    const requestedPages = mockAxios.history.get
+      .filter(({ url }) => /getUploadedFiles/.test(url ?? ""))
+      .map(({ params }) => (params as URLSearchParams).get("pageNumber"));
+    expect(requestedPages).toEqual(["0", "1", "1"]);
+    restoreConsole();
+  });
+
+  test("An older response cannot replace a newer search", async () => {
+    let resolveOld: (response: [number, typeof page1]) => void = () => {};
+    let resolveNew: (response: [number, typeof page2]) => void = () => {};
+    mockAxios
+      .onGet("/gallery/getUploadedFiles", {
+        params: {
+          asymmetricMatch: (params: URLSearchParams) => params.get("name") === "old",
+        },
+      })
+      .reply(() => new Promise<[number, typeof page1]>((resolve) => (resolveOld = resolve)))
+      .onGet("/gallery/getUploadedFiles", {
+        params: {
+          asymmetricMatch: (params: URLSearchParams) => params.get("name") === "new",
+        },
+      })
+      .reply(() => new Promise<[number, typeof page2]>((resolve) => (resolveNew = resolve)));
+
+    const { rerender } = render(<WrapperComponent searchTerm="old" />);
+    await waitFor(() => expect(mockAxios.history.get).toHaveLength(1));
+    rerender(<WrapperComponent searchTerm="new" />);
+    await waitFor(() => expect(mockAxios.history.get).toHaveLength(2));
+
+    resolveNew([200, page2]);
+    await screen.findByText("There are 15 results.");
+    resolveOld([200, page1]);
+    await waitFor(() => expect(screen.getByText("There are 15 results.")).toBeVisible());
+    expect(screen.queryByText("There are 19 results.")).not.toBeInTheDocument();
   });
 
   test("null and missing owner fields should fall back safely", async () => {

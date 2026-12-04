@@ -15,6 +15,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.model;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -65,9 +66,11 @@ import org.apache.commons.lang3.RandomStringUtils;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.context.web.WebAppConfiguration;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
@@ -186,6 +189,7 @@ public class UserProfileControllerMVCIT extends MVCTestBase {
                 profile.getId(),
                 profile.getProfilePicture().getId()))
         .andExpect(status().isOk())
+        .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "private, no-store"))
         .andExpect(content().contentType(MediaType.IMAGE_PNG))
         .andReturn();
     // now generate another user
@@ -203,6 +207,7 @@ public class UserProfileControllerMVCIT extends MVCTestBase {
     mockMvc
         .perform(get("/userform/profileImage/{profileid}/-1", profile2.getId()))
         .andExpect(status().isOk())
+        .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "private, no-store"))
         .andExpect(content().contentType(MediaType.IMAGE_PNG))
         .andReturn();
 
@@ -215,6 +220,100 @@ public class UserProfileControllerMVCIT extends MVCTestBase {
         .andExpect(status().isOk())
         .andExpect(model().attributeExists("profile"))
         .andReturn();
+  }
+
+  @Test
+  public void profileImageAccessIsRevokedWhenProfileBecomesPrivate() throws Exception {
+    boolean originalProfileHiding = propertyHolder.isProfileHidingEnabled();
+    ReflectionTestUtils.setField(propertyHolder, "profileHidingEnabled", "true");
+    try {
+      User owner = createAndSaveUser(CoreTestUtils.getRandomName(8));
+      User viewer = createAndSaveUser(CoreTestUtils.getRandomName(8));
+      UserProfile profile = userProfileManager.getUserProfile(owner);
+      simulateProfileImageUpload(profile);
+      Long pictureId = profile.getProfilePicture().getId();
+
+      logoutAndLoginAs(viewer);
+      mockMvc
+          .perform(
+              get("/userform/profileImage/{profileId}/{pictureId}", profile.getId(), pictureId)
+                  .principal(viewer::getUsername))
+          .andExpect(status().isOk())
+          .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "private, no-store"));
+
+      userMgr.setAsPrivateProfile(true, owner);
+
+      mockMvc
+          .perform(
+              get("/userform/profileImage/{profileId}/{pictureId}", profile.getId(), pictureId)
+                  .principal(viewer::getUsername))
+          .andExpect(status().isNotFound())
+          .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "private, no-store"));
+    } finally {
+      ReflectionTestUtils.setField(
+          propertyHolder, "profileHidingEnabled", Boolean.toString(originalProfileHiding));
+    }
+  }
+
+  @Test
+  public void privateProfileImagesRequireOwnerOrConnectedViewerAndMatchingImage() throws Exception {
+    boolean originalProfileHiding = propertyHolder.isProfileHidingEnabled();
+    ReflectionTestUtils.setField(propertyHolder, "profileHidingEnabled", "true");
+    try {
+      User owner = createAndSaveUser(CoreTestUtils.getRandomName(8), Constants.PI_ROLE);
+      User connectedViewer = createAndSaveUser(CoreTestUtils.getRandomName(8));
+      User unrelatedViewer = createAndSaveUser(CoreTestUtils.getRandomName(8));
+      initUser(owner, true);
+      initUser(connectedViewer, true);
+      initUser(unrelatedViewer, true);
+      createGroupForUsersWithDefaultPi(owner, connectedViewer);
+      UserProfile profile = userProfileManager.getUserProfile(owner);
+      simulateProfileImageUpload(profile);
+      User currentOwner = userMgr.get(owner.getId());
+      userMgr.setAsPrivateProfile(true, currentOwner);
+      Long pictureId = profile.getProfilePicture().getId();
+
+      mockMvc
+          .perform(
+              get("/userform/profileImage/{profileId}/{pictureId}", profile.getId(), pictureId)
+                  .principal(owner::getUsername))
+          .andExpect(status().isOk())
+          .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "private, no-store"));
+      mockMvc
+          .perform(
+              get("/userform/profileImage/{profileId}/{pictureId}", profile.getId(), pictureId)
+                  .principal(connectedViewer::getUsername))
+          .andExpect(status().isOk());
+      mockMvc
+          .perform(
+              get("/userform/profileImage/{profileId}/{pictureId}", profile.getId(), pictureId)
+                  .principal(unrelatedViewer::getUsername))
+          .andExpect(status().isNotFound())
+          .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "private, no-store"));
+      mockMvc
+          .perform(
+              get("/userform/profileImage/{profileId}/{pictureId}", profile.getId(), pictureId))
+          .andExpect(status().isNotFound());
+      mockMvc
+          .perform(
+              get("/userform/profileImage/{profileId}/{pictureId}", profile.getId(), pictureId + 1)
+                  .principal(owner::getUsername))
+          .andExpect(status().isNotFound());
+      mockMvc
+          .perform(
+              get("/userform/profileImage/{profileId}/{pictureId}", Long.MAX_VALUE, pictureId)
+                  .principal(owner::getUsername))
+          .andExpect(status().isNotFound());
+      mockMvc
+          .perform(
+              get("/userform/profileImage/{profileId}/-1", profile.getId())
+                  .principal(owner::getUsername))
+          .andExpect(status().isOk())
+          .andExpect(content().contentType(MediaType.IMAGE_PNG));
+    } finally {
+      ReflectionTestUtils.setField(
+          propertyHolder, "profileHidingEnabled", Boolean.toString(originalProfileHiding));
+    }
   }
 
   @Test

@@ -15,7 +15,14 @@ function loadSettingsFromServer() {
 
     var propertiesRequest = $.get("/community/admin/ajax/editableProperties", { communityId: RS.communityId });
     propertiesRequest.done(function (resp) {
-        settings = resp;
+        settings = {};
+        $.each(resp, function (name, value) {
+            var values = String(value).split(',');
+            settings[name] = {
+                value: values[0] === 'NOT_SET' || values[1] === 'DENIED' ? values[1] : values[0],
+                systemAdminValue: values[1]
+            };
+        });
     });
     propertiesRequest.fail(function () {
          RS.ajaxFailed(RS.msg("legacyjs.system.communitySettings.gettingSettingsValuesAction"), false, propertiesRequest);
@@ -124,7 +131,7 @@ function _get$InputFieldForRow($settingRow) {
 
 function editSetting($settingRow) {
     var settingName = $settingRow.data('name');
-    var settingValue = settings[settingName];
+    var settingValue = settings[settingName].value;
     var $inputToShow = _get$InputFieldForRow($settingRow);
     $inputToShow.val(settingValue).show();
     toggleSettingMode($settingRow);
@@ -134,6 +141,12 @@ function saveSetting($settingRow) {
     var settingName = $settingRow.data('name');
     var settingLabel = $settingRow.data('label') || settingName;
     var newValue = _get$InputFieldForRow($settingRow).val();
+
+    if (settingName === 'group_autosharing.available' &&
+            !['ALLOWED', 'DENIED_BY_DEFAULT', 'DENIED'].includes(newValue)) {
+        apprise(RS.msg("legacyjs.system.communitySettings.updateFailed", settingLabel));
+        return;
+    }
 
     RS.blockPage(RS.msg("legacyjs.system.common.saving"));
 
@@ -149,7 +162,7 @@ function saveSetting($settingRow) {
         } else {
             var safeResult = RS.escapeHtml(result.data);
             $().toastmessage('showSuccessToast', RS.msg("legacyjs.system.communitySettings.updated", settingLabel, safeResult));
-            settings[settingName] = result.data;
+            settings[settingName].value = result.data;
             $settingRow.find('.settingViewDiv .settingValue').html(safeResult || '&nbsp;');
             toggleSettingMode($settingRow);
         }
@@ -187,11 +200,8 @@ function _printSettings(settingsToPrint) {
     var settingRowTemplate = $('#systemSettingRowTemplate').html();
 
     $.each(settingsToPrint, function(i, name) {
-        var values = settings[name].split(','), value; // "community setting value, system admin setting value"
-        if (values[0] === 'NOT_SET' || values[1] === 'DENIED')
-            value = values[1]; // if community setting is not set or 'DENIED', show system admin setting value
-        else
-            value = values[0]; // show community setting value if it is available
+        var parsedSetting = settings[name];
+        var value = parsedSetting.value;
 
         var labelOverride = $('#systemSettingsLabels').find('div[id="' + name + '.label"]').text();
         var templateData = {
@@ -199,7 +209,7 @@ function _printSettings(settingsToPrint) {
                 "label": labelOverride || name,
                 "value": RS.escapeHtml(value) || '&nbsp;',
                 "description": $('#systemSettingsDescriptions').find('div[id="' + name + '.description"]').text(),
-                "disabled": values[1] === "DENIED"
+                "disabled": parsedSetting.systemAdminValue === "DENIED"
         };
         var settingDivHtml = Mustache.render(settingRowTemplate, { setting: templateData });
         $('#systemSettingsList').append(settingDivHtml);

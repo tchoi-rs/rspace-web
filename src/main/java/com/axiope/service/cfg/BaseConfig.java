@@ -78,6 +78,7 @@ import com.researchspace.search.impl.FileIndexer;
 import com.researchspace.search.impl.LuceneSearchStrategy;
 import com.researchspace.service.ApiAvailabilityHandler;
 import com.researchspace.service.Broadcaster;
+import com.researchspace.service.DMPManager;
 import com.researchspace.service.DeletionExecutor;
 import com.researchspace.service.DetailedRecordInformationProvider;
 import com.researchspace.service.DocumentHTMLPreviewHandler;
@@ -95,6 +96,7 @@ import com.researchspace.service.ISignupHandlerPolicy;
 import com.researchspace.service.ImageProcessor;
 import com.researchspace.service.IntegrationsHandler;
 import com.researchspace.service.JsonMessageSource;
+import com.researchspace.service.MediaManager;
 import com.researchspace.service.MessageOrRequestCreatorManager;
 import com.researchspace.service.PiChangeHandler;
 import com.researchspace.service.PostAnyLoginAction;
@@ -110,6 +112,7 @@ import com.researchspace.service.SysadminUserCreationHandler;
 import com.researchspace.service.SystemPropertyPermissionManager;
 import com.researchspace.service.UserConnectionManager;
 import com.researchspace.service.UserFolderCreator;
+import com.researchspace.service.UserManager;
 import com.researchspace.service.archive.ArchiveExportServiceManager;
 import com.researchspace.service.archive.ArchiveImporterManager;
 import com.researchspace.service.archive.ArchiveImporterManagerImpl;
@@ -241,6 +244,7 @@ import com.researchspace.webapp.integrations.datacite.DataCiteConnectorImpl;
 import com.researchspace.webapp.integrations.dmptool.DMPToolDMPProvider;
 import com.researchspace.webapp.integrations.dmptool.DMPToolDMPProviderImpl;
 import com.researchspace.webapp.integrations.dsw.DSWClient;
+import com.researchspace.webapp.integrations.dsw.OutboundDestinationPolicy;
 import com.researchspace.webapp.integrations.egnyte.EgnyteAuthConnector;
 import com.researchspace.webapp.integrations.egnyte.EgnyteAuthConnectorImpl;
 import com.researchspace.webapp.integrations.pyrat.PyratClient;
@@ -1327,8 +1331,26 @@ public abstract class BaseConfig {
   }
 
   @Bean(name = "dsw")
-  public DSWClient dswClient() {
-    return new DSWClient();
+  public DSWClient dswClient(
+      UserConnectionManager userConnectionManager,
+      UserManager userManager,
+      IntegrationsHandler integrationsHandler,
+      MediaManager mediaManager,
+      DMPManager dmpManager,
+      OutboundDestinationPolicy dswOutboundDestinationPolicy) {
+    return new DSWClient(
+        userConnectionManager,
+        userManager,
+        integrationsHandler,
+        mediaManager,
+        dmpManager,
+        dswOutboundDestinationPolicy);
+  }
+
+  @Bean
+  public OutboundDestinationPolicy dswOutboundDestinationPolicy(
+      @Value("${dsw.outbound.allowlist:}") String allowlist) {
+    return new OutboundDestinationPolicy(allowlist);
   }
 
   @Bean

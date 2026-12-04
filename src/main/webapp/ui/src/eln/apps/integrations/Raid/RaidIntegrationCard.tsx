@@ -81,7 +81,7 @@ const RaidIntegrationCard = ({ integrationState, update }: RaidArgs) => {
   );
 
   const handleDisconnect =
-    (alias: string): FormEventHandler =>
+    (optionsId: string, alias: string): FormEventHandler =>
     async (event) => {
       event.preventDefault();
       try {
@@ -106,7 +106,10 @@ const RaidIntegrationCard = ({ integrationState, update }: RaidArgs) => {
           return;
         }
         runInAction(() => {
-          const index = authenticatedServers.findIndex((s) => s.alias === alias);
+          const index = authenticatedServers.findIndex((server) => server.optionsId === optionsId);
+          if (index === -1) {
+            throw new Error("Disconnect completed but cannot show results.");
+          }
           authenticatedServers[index].authenticated = false;
         });
         addAlert(
@@ -133,7 +136,10 @@ const RaidIntegrationCard = ({ integrationState, update }: RaidArgs) => {
       try {
         await deleteAppOptions("RAID", optionsId);
         runInAction(() => {
-          const index = authenticatedServers.findIndex((s) => s.alias === alias);
+          const index = authenticatedServers.findIndex((server) => server.optionsId === optionsId);
+          if (index === -1) {
+            throw new Error("Delete completed but cannot show results.");
+          }
           authenticatedServers.splice(index, 1);
         });
         addAlert(
@@ -157,15 +163,14 @@ const RaidIntegrationCard = ({ integrationState, update }: RaidArgs) => {
     (alias: string, url: string): MouseEventHandler =>
     async () => {
       try {
-        const newConfigs = await saveAppOptions("RAID", Optional.empty(), {
+        const { state: newConfigs, savedOptionsId } = await saveAppOptions("RAID", Optional.empty(), {
           RAID_ALIAS: alias,
           RAID_URL: url,
           RAID_OAUTH_CONNECTED: false,
         });
         setAddMenuAnchorEl(null);
-        const optionIdsOfExistingServers = new Set(authenticatedServers.map(({ optionsId }) => optionsId));
         const newServer = newConfigs.credentials.authenticatedServers.find(
-          ({ optionsId }) => !optionIdsOfExistingServers.has(optionsId),
+          ({ optionsId }) => optionsId === savedOptionsId,
         );
         if (!newServer) throw new Error("Save completed but cannot show results.");
         runInAction(() => {
@@ -223,7 +228,7 @@ const RaidIntegrationCard = ({ integrationState, update }: RaidArgs) => {
                     <Typography variant="body2">{t("integrations.raid.noServers")}</Typography>
                   )}
                   {authenticatedServers.map((server) => (
-                    <Stack direction="row" spacing={1} key={server.alias} sx={{ justifyItems: "center" }}>
+                    <Stack direction="row" spacing={1} key={server.optionsId} sx={{ justifyItems: "center" }}>
                       <Stack direction="column" sx={{ flexGrow: 1, gap: 1 }}>
                         <Typography variant="body1" sx={{ fontWeight: "bold", lineHeight: 1 }}>
                           {server.alias}
@@ -243,7 +248,7 @@ const RaidIntegrationCard = ({ integrationState, update }: RaidArgs) => {
                         </form>
                       ) : (
                         <form
-                          onSubmit={handleDisconnect(server.alias)}
+                          onSubmit={handleDisconnect(server.optionsId, server.alias)}
                           action={`/apps/raid/connect/${server.alias}`}
                           method="DELETE"
                           target="_blank"

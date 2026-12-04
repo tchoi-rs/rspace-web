@@ -17,6 +17,7 @@ import { lift2 } from "../../util/optional";
  * typically length of tags from the ontology file used for testing.
  */
 export const MAX_LENGTH = 200;
+export const MAX_TOTAL_LENGTH = 8000;
 
 const MIN_LENGTH = 2;
 

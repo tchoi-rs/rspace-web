@@ -29,6 +29,7 @@ import com.researchspace.model.User;
 import com.researchspace.model.audit.AuditedRecord;
 import com.researchspace.model.audittrail.AuditTrailService;
 import com.researchspace.model.audittrail.RenameAuditEvent;
+import com.researchspace.model.dto.UserPublicInfo;
 import com.researchspace.model.dtos.IControllerInputValidator;
 import com.researchspace.model.field.ErrorList;
 import com.researchspace.model.field.Field;
@@ -58,6 +59,7 @@ import com.researchspace.service.RecordManager;
 import com.researchspace.service.RecordSigningManager;
 import com.researchspace.service.SharingHandler;
 import com.researchspace.service.UserManager;
+import com.researchspace.service.impl.RecordEditorTracker;
 import com.researchspace.testutils.BaseManagerTestCaseBase.MockPrincipal;
 import com.researchspace.testutils.RSpaceTestUtils;
 import com.researchspace.testutils.TestFactory;
@@ -91,6 +93,7 @@ public class StructuredDocumentControllerTest {
   @Mock private org.springframework.context.ApplicationEventPublisher publisher;
   @Mock private UserManager userMgr;
   @Mock private RecordManager recordMgr;
+  @Mock private RecordEditorTracker editorTracker;
   @Mock private SharingHandler recordShareHandler;
   @Mock private DocumentTagManager documentTagManager;
   @Mock private EcatCommentManager commentMgr;
@@ -121,6 +124,7 @@ public class StructuredDocumentControllerTest {
     strucDocCtrller.setServletContext(context);
     strucDocCtrller.setUserManager(userMgr);
     strucDocCtrller.setRecordManager(recordMgr);
+    ReflectionTestUtils.setField(strucDocCtrller, "tracker", editorTracker);
     strucDocCtrller.setMediaManager(mediaMgr);
     strucDocCtrller.setMessageSource(new MessageSourceUtils(new JsonMessageSource()));
     strucDocCtrller.setServletContext(new MockServletContext());
@@ -359,6 +363,35 @@ public class StructuredDocumentControllerTest {
     final StructuredDocument sd = TestFactory.createAnySD();
     sd.setId(3L);
     return sd;
+  }
+
+  @Test
+  public void editorActivityRequiresReadPermission() {
+    StructuredDocument document = setUpStructuredDocument();
+    when(userMgr.getUserByUsername(user.getUsername())).thenReturn(user);
+    when(baseRecordMgr.getSafeNull(document.getId())).thenReturn(Optional.of(document));
+    when(permissionUtils.isRecordAccessPermitted(user, document, PermissionType.READ))
+        .thenReturn(false);
+
+    assertThrows(
+        AuthorizationException.class,
+        () -> strucDocCtrller.getOtherUserEditingRecord(document.getId(), mockPrincipal));
+    verify(editorTracker, never()).getEditingUserForRecord(document.getId());
+  }
+
+  @Test
+  public void readableRecordCanCheckEditorActivity() {
+    StructuredDocument document = setUpStructuredDocument();
+    when(userMgr.getUserByUsername(user.getUsername())).thenReturn(user);
+    when(baseRecordMgr.getSafeNull(document.getId())).thenReturn(Optional.of(document));
+    when(permissionUtils.isRecordAccessPermitted(user, document, PermissionType.READ))
+        .thenReturn(true);
+
+    AjaxReturnObject<UserPublicInfo> result =
+        strucDocCtrller.getOtherUserEditingRecord(document.getId(), mockPrincipal);
+
+    assertNull(result.getData());
+    verify(editorTracker).getEditingUserForRecord(document.getId());
   }
 
   @Test

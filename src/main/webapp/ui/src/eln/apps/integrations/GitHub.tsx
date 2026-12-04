@@ -131,8 +131,8 @@ const DialogContent = observer(
                   <TableCell colSpan={2}>{t("integrations.github.repositories.noLinked")}</TableCell>
                 </TableRow>
               )}
-              {copyOfRepos.map((config, i) => (
-                <TableRow key={i}>
+              {copyOfRepos.map((config) => (
+                <TableRow key={config.optionsId}>
                   <TableCell>
                     <ListItemText primary={config.GITHUB_REPOSITORY_FULL_NAME} />
                   </TableCell>
@@ -142,10 +142,16 @@ const DialogContent = observer(
                         void (async () => {
                           try {
                             await deleteAppOptions("GITHUB", config.optionsId);
-                            const indexOfDeleted = copyOfRepos.findIndex((c) => c.optionsId === config.optionsId);
                             runInAction(() => {
-                              copyOfRepos.splice(indexOfDeleted, 1);
-                              integrationState.credentials.splice(indexOfDeleted, 1);
+                              const localIndex = copyOfRepos.findIndex((c) => c.optionsId === config.optionsId);
+                              const sharedIndex = integrationState.credentials.findIndex((credential) =>
+                                credential.map(({ optionsId }) => optionsId === config.optionsId).orElse(false),
+                              );
+                              if (localIndex === -1 || sharedIndex === -1) {
+                                throw new Error("Delete completed but cannot show results.");
+                              }
+                              copyOfRepos.splice(localIndex, 1);
+                              integrationState.credentials.splice(sharedIndex, 1);
                             });
                             // removing the last repository deletes the GitHub token, so adding another needs OAuth again
                             if (copyOfRepos.length === 0) setAllRepositories(Optional.empty());
@@ -205,27 +211,26 @@ const DialogContent = observer(
                           onClick={() => {
                             void (async () => {
                               try {
-                                const newState = await saveAppOptions("GITHUB", Optional.empty(), {
-                                  GITHUB_REPOSITORY_FULL_NAME: repo.full_name,
-                                });
-                                const optionIdsOfExistingRepos = new Set(copyOfRepos.map(({ optionsId }) => optionsId));
+                                const { state: newState, savedOptionsId } = await saveAppOptions(
+                                  "GITHUB",
+                                  Optional.empty(),
+                                  {
+                                    GITHUB_REPOSITORY_FULL_NAME: repo.full_name,
+                                  },
+                                );
+                                const newlySavedRepo = newState.credentials
+                                  .find((credential) =>
+                                    credential.map(({ optionsId }) => optionsId === savedOptionsId).orElse(false),
+                                  )
+                                  ?.orElseGet(() => {
+                                    throw new Error("Save completed but cannot show results.");
+                                  });
+                                if (!newlySavedRepo) {
+                                  throw new Error("Save completed but cannot show results.");
+                                }
                                 runInAction(() => {
                                   integrationState.credentials = newState.credentials;
-                                  try {
-                                    const newlySavedRepo = newState.credentials
-                                      .find((credential) =>
-                                        credential
-                                          .map(({ optionsId }) => !optionIdsOfExistingRepos.has(optionsId))
-                                          .orElse(false),
-                                      )
-                                      ?.orElseGet(() => {
-                                        throw new Error("Save completed but cannot show results.");
-                                      });
-                                    if (!newlySavedRepo) throw new Error("Save completed but cannot show results.");
-                                    copyOfRepos.push(observable(newlySavedRepo));
-                                  } catch {
-                                    throw new Error("Save completed but cannot show results.");
-                                  }
+                                  copyOfRepos.push(observable(newlySavedRepo));
                                   setAllRepositories(
                                     allRepositories.map((allRepos) =>
                                       allRepos.filter((r) => r.full_name !== repo.full_name),

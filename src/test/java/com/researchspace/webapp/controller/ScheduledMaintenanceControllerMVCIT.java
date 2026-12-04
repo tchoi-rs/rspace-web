@@ -11,6 +11,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -351,6 +352,14 @@ public class ScheduledMaintenanceControllerMVCIT extends MVCTestBase {
     assertInstanceOf(IllegalArgumentException.class, createResult.getResolvedException());
     assertThat(createResult.getResolvedException().getMessage())
         .contains(String.valueOf(User.DEFAULT_MAXFIELD_LEN));
+  }
+
+  @Test
+  public void stopUserLoginTreatsNullSentinelAsNoMaintenance() throws Exception {
+    mockMvc
+        .perform(post("/system/maintenance/ajax/stopUserLogin").principal(sysUserPrincipal))
+        .andExpect(status().isOk())
+        .andExpect(content().string("NO_ACTION"));
   }
 
   private String tooLongMessage() {

@@ -918,13 +918,8 @@ export default class Search implements SearchInterface {
   async transferRecords(username: Username, records: Array<InventoryRecord>): Promise<void> {
     const { peopleStore } = getRootStore();
     this.setProcessingContextActions(true);
-
-    const newOwner = await peopleStore.getUser(username);
-    records.forEach((r) => {
-      if (newOwner) r.owner = newOwner;
-    });
-
     try {
+      await peopleStore.getUser(username);
       const { data } = await showToastWhilstPending(
         i18n.t("inventory:search.actions.transfer.inProgress"),
         ApiService.bulk<{
@@ -933,8 +928,19 @@ export default class Search implements SearchInterface {
             record: Record<string, unknown> & { globalId: GlobalId };
           }>;
           errorCount: number;
+          status: "NOT_STARTED" | "PREVALIDATED" | "PREVALIDATION_ERROR" | "REVERTED_ON_ERROR" | "COMPLETED";
         }>(prepareRecordsForBulkApi(records), "CHANGE_OWNER", true),
       );
+
+      if (data.status !== "COMPLETED") {
+        handleDetailedErrors(
+          data.errorCount,
+          ArrayUtils.zipWith(data.results, records, (response, record) => ({ response, record })),
+          "transfer",
+          (erroredRecords) => this.transferRecords(username, erroredRecords),
+        );
+        return;
+      }
 
       const factory = this.factory.newFactory();
       const successfullyTranferred = data.results
@@ -944,6 +950,11 @@ export default class Search implements SearchInterface {
           newRecord.populateFromJson(factory, record, null);
           return newRecord;
         });
+      const transferredByGlobalId = new Map(successfullyTranferred.map((record) => [record.globalId, record]));
+      records.forEach((record) => {
+        const transferredRecord = transferredByGlobalId.get(record.globalId);
+        if (transferredRecord?.owner) record.owner = transferredRecord.owner;
+      });
       const recordsOnBench = successfullyTranferred.every(
         (r) => (r instanceof ContainerModel || r instanceof SubSampleModel) && r.isDirectlyOnWorkbench,
       );

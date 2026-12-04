@@ -137,7 +137,7 @@ public class ScheduledMaintenanceController extends BaseController {
   @ResponseBody
   public String stopUserLogin() {
     ScheduledMaintenance scheduledMaintenance = maintenanceManager.getNextScheduledMaintenance();
-    if (scheduledMaintenance == null) {
+    if (scheduledMaintenance == null || ScheduledMaintenance.NULL.equals(scheduledMaintenance)) {
       return NO_ACTION_RESPONSE;
     }
 

@@ -87,11 +87,16 @@ function MSTeams({ integrationState, update }: MSTeamsArgs): React.ReactNode {
                                   void (async () => {
                                     try {
                                       await deleteAppOptions("MSTEAMS", channel.optionsId);
-                                      const indexOfDeleted = channels.findIndex(
-                                        (c) => c.optionsId === channel.optionsId,
-                                      );
                                       runInAction(() => {
-                                        integrationState.credentials.splice(indexOfDeleted, 1);
+                                        const sharedIndex = integrationState.credentials.findIndex((credential) =>
+                                          credential
+                                            .map(({ optionsId }) => optionsId === channel.optionsId)
+                                            .orElse(false),
+                                        );
+                                        if (sharedIndex === -1) {
+                                          throw new Error("Delete completed but cannot show results.");
+                                        }
+                                        integrationState.credentials.splice(sharedIndex, 1);
                                       });
                                       addAlert(
                                         mkAlert({
@@ -138,7 +143,7 @@ function MSTeams({ integrationState, update }: MSTeamsArgs): React.ReactNode {
                             void (async () => {
                               event.preventDefault();
                               try {
-                                const newState = await saveAppOptions("MSTEAMS", Optional.empty(), {
+                                const { state: newState } = await saveAppOptions("MSTEAMS", Optional.empty(), {
                                   MSTEAMS_CHANNEL_LABEL: newChannelName,
                                   MSTEAMS_WEBHOOK_URL: newWebhook,
                                 });

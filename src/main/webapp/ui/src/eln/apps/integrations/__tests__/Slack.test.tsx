@@ -44,6 +44,7 @@ describe("Slack", () => {
         available: true,
         enabled: false,
         name: "SLACK",
+        savedOptionsId: "1",
         options: {
           "1": {
             SLACK_TEAM_NAME: "RSpace Dev",
@@ -234,6 +235,7 @@ describe("Slack", () => {
         available: true,
         enabled: false,
         name: "SLACK",
+        savedOptionsId: "1",
         options: {
           "1": {
             SLACK_TEAM_NAME: "RSpace Dev",
@@ -292,6 +294,7 @@ describe("Slack", () => {
         available: true,
         enabled: false,
         name: "SLACK",
+        savedOptionsId: "1",
         options: {
           "1": {
             SLACK_TEAM_NAME: "RSpace Dev",

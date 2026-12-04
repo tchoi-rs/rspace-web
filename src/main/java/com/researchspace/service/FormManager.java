@@ -144,7 +144,7 @@ public interface FormManager extends AbstractFormManager<RSForm> {
    * @param tagtext
    * @return the saved form
    */
-  RSForm saveFormTag(Long recordId, String tagtext);
+  RSForm saveFormTag(Long recordId, String tagtext, User user);
 
   void removeFromEditorTracker(String sessionId);
 

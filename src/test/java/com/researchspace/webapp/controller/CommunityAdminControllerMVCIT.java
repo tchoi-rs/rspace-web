@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.researchspace.Constants;
 import com.researchspace.core.testutil.CoreTestUtils;
@@ -100,5 +101,45 @@ public class CommunityAdminControllerMVCIT extends MVCTestBase {
     assertThat(data.keySet())
         .contains(SystemPropertyName.CHEMISTRY_AVAILABLE.getPropertyName())
         .doesNotContainAnyElementsOf(SystemAndDeploymentPropsControllerMVCIT.FREE_TEXT_SETTINGS);
+  }
+
+  @Test
+  public void communityAutosharingSettingRejectsBlankAndInvalidValues() throws Exception {
+    for (String invalidValue : new String[] {"", "   ", "NOT_A_PERMISSION"}) {
+      MvcResult result =
+          mockMvc
+              .perform(
+                  post("/community/admin/ajax/updateProperty")
+                      .principal(sysAdminPrincipal)
+                      .param(
+                          "propertyName",
+                          SystemPropertyName.GROUP_AUTOSHARING_AVAILABLE.getPropertyName())
+                      .param("newValue", invalidValue)
+                      .param("communityId", Community.DEFAULT_COMMUNITY_ID.toString()))
+              .andExpect(status().isOk())
+              .andReturn();
+      Map<String, Object> json = parseJSONObjectFromResponseStream(result);
+      assertNull(json.get("data"));
+      assertNotNull(json.get("errorMsg"));
+    }
+  }
+
+  @Test
+  public void communityAutosharingSettingAcceptsAnEnumValue() throws Exception {
+    MvcResult result =
+        mockMvc
+            .perform(
+                post("/community/admin/ajax/updateProperty")
+                    .principal(sysAdminPrincipal)
+                    .param(
+                        "propertyName",
+                        SystemPropertyName.GROUP_AUTOSHARING_AVAILABLE.getPropertyName())
+                    .param("newValue", "DENIED")
+                    .param("communityId", Community.DEFAULT_COMMUNITY_ID.toString()))
+            .andExpect(status().isOk())
+            .andReturn();
+    Map<String, Object> json = parseJSONObjectFromResponseStream(result);
+    assertEquals("DENIED", json.get("data"));
+    assertNull(json.get("errorMsg"));
   }
 }

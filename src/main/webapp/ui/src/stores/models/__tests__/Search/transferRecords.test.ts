@@ -6,8 +6,9 @@ import type { ExternalMetadataUpdate, IdentifierAttrs } from "../../../definitio
 import AlwaysNewFactory from "../../Factory/AlwaysNewFactory";
 import Search from "../../Search";
 import { instrumentAttrs, makeMockInstrument } from "../InstrumentModel/mocking";
+import { personAttrs } from "../PersonModel/mocking";
 
-const { mockAddAlert } = vi.hoisted(() => ({ mockAddAlert: vi.fn() }));
+const { mockAddAlert, mockGetUser } = vi.hoisted(() => ({ mockAddAlert: vi.fn(), mockGetUser: vi.fn() }));
 
 vi.mock("../../../../common/InvApiService", () => ({
   default: {
@@ -21,7 +22,7 @@ vi.mock("../../../stores/getRootStore", () => ({
   default: () => ({
     authStore: { isSynchronizing: false },
     trackingStore: { trackEvent: vi.fn() },
-    peopleStore: { getUser: vi.fn().mockResolvedValue(null), currentUser: null },
+    peopleStore: { getUser: mockGetUser, currentUser: null },
     uiStore: {
       addAlert: mockAddAlert,
       removeAlert: vi.fn(),
@@ -53,6 +54,7 @@ const pidinst = (update: ExternalMetadataUpdate, doi?: string): IdentifierAttrs 
 function mockBulkTransferReturning(identifiers: Array<IdentifierAttrs>) {
   vi.mocked(InvApiService.bulk).mockResolvedValueOnce({
     data: {
+      status: "COMPLETED",
       results: [{ error: null, record: instrumentAttrs({ id: 1, globalId: "IN1", identifiers }) }],
       errorCount: 0,
     },
@@ -67,6 +69,7 @@ function mockBulkTransferReturning(identifiers: Array<IdentifierAttrs>) {
 function mockBulkTransferReturningMany(count: number, identifiers: Array<IdentifierAttrs>) {
   vi.mocked(InvApiService.bulk).mockResolvedValueOnce({
     data: {
+      status: "COMPLETED",
       results: Array.from({ length: count }, (_, i) => ({
         error: null,
         record: instrumentAttrs({ id: i + 1, globalId: `IN${i + 1}`, identifiers }),
@@ -108,6 +111,7 @@ async function transfer(): Promise<void> {
 describe("Search.transferRecords surfaces the external PIDINST update outcome", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockGetUser.mockResolvedValue(null);
   });
 
   test("a failed push on a transferred instrument is shown as an error after the transferred toast", async () => {
@@ -200,5 +204,90 @@ describe("Search.transferRecords surfaces the external PIDINST update outcome", 
     await transfer();
 
     expect(mockAddAlert.mock.calls.map(([alert]) => alert.variant)).toEqual(["notice", "success"]);
+  });
+
+  test.each(["PREVALIDATION_ERROR", "REVERTED_ON_ERROR"] as const)(
+    "leaves every owner unchanged when an atomic transfer returns %s",
+    async (status) => {
+      const record = makeMockInstrument({
+        id: 1,
+        globalId: "IN1",
+        templateId: null,
+        owner: personAttrs({ username: "oldowner" }),
+      });
+      const oldOwner = record.owner;
+      vi.mocked(InvApiService.bulk).mockResolvedValueOnce({
+        data: {
+          status,
+          results: [{ error: null, record: instrumentAttrs({ id: 1, globalId: "IN1" }) }],
+          errorCount: 0,
+        },
+      } as never);
+      const search = new Search({ factory: new AlwaysNewFactory() });
+
+      await search.transferRecords("newowner", [record]);
+
+      expect(record.owner).toBe(oldOwner);
+      expect(search.processingContextActions).toBe(false);
+    },
+  );
+
+  test("applies returned owners when an atomic transfer completes", async () => {
+    const record = makeMockInstrument({
+      id: 1,
+      globalId: "IN1",
+      templateId: null,
+      owner: personAttrs({ username: "oldowner" }),
+    });
+    vi.mocked(InvApiService.bulk).mockResolvedValueOnce({
+      data: {
+        status: "COMPLETED",
+        results: [
+          {
+            error: null,
+            record: instrumentAttrs({
+              id: 1,
+              globalId: "IN1",
+              owner: personAttrs({ username: "newowner" }),
+            }),
+          },
+        ],
+        errorCount: 0,
+      },
+    } as never);
+    const search = new Search({ factory: new AlwaysNewFactory() });
+    vi.spyOn(search, "updateStateAfterTransfer").mockResolvedValue(undefined);
+
+    await search.transferRecords("newowner", [record]);
+
+    expect(record.owner?.username).toBe("newowner");
+    expect(search.processingContextActions).toBe(false);
+  });
+
+  test("leaves owners unchanged when the transfer request fails", async () => {
+    const record = makeMockInstrument({
+      id: 1,
+      globalId: "IN1",
+      templateId: null,
+      owner: personAttrs({ username: "oldowner" }),
+    });
+    const oldOwner = record.owner;
+    vi.mocked(InvApiService.bulk).mockRejectedValueOnce(new Error("network failed"));
+    const search = new Search({ factory: new AlwaysNewFactory() });
+
+    await search.transferRecords("newowner", [record]);
+
+    expect(record.owner).toBe(oldOwner);
+    expect(search.processingContextActions).toBe(false);
+  });
+
+  test("clears the busy state when owner lookup fails", async () => {
+    mockGetUser.mockRejectedValueOnce(new Error("lookup failed"));
+    const search = new Search({ factory: new AlwaysNewFactory() });
+
+    await search.transferRecords("newowner", [makeMockInstrument({ id: 1, globalId: "IN1" })]);
+
+    expect(InvApiService.bulk).not.toHaveBeenCalled();
+    expect(search.processingContextActions).toBe(false);
   });
 });

@@ -73,6 +73,7 @@ const subFolderRecord = (id: number, name: string) => ({
  * `typesToInclude` / `pageNumber` query params and the folder id in the path.
  */
 const setupApiMocks = () => {
+  let createdSubfolder: ReturnType<typeof subFolderRecord> | null = null;
   // Root tree listing.
   mockAxios.onGet(/\/api\/v1\/folders\/tree(\?.*)?$/).reply((config) => {
     const typesToInclude = (config.params as URLSearchParams | undefined)?.get("typesToInclude") ?? "";
@@ -113,26 +114,19 @@ const setupApiMocks = () => {
   // Children of folder 100 (paginated: 20 on page 0, 5 on page 1).
   mockAxios.onGet(/\/api\/v1\/folders\/tree\/100(\?.*)?$/).reply((config) => {
     const pageNumber = parseInt((config.params as URLSearchParams | undefined)?.get("pageNumber") ?? "0", 10);
-    if (pageNumber === 0) {
-      return [
-        200,
-        {
-          totalHits: 25,
-          pageNumber: 0,
-          _links: [],
-          parentId: 100,
-          records: Array.from({ length: 20 }, (_, i) => subFolderRecord(200 + i, `Subfolder ${i + 1}`)),
-        },
-      ];
-    }
+    const records = [
+      ...(createdSubfolder ? [createdSubfolder] : []),
+      ...Array.from({ length: 25 }, (_, i) => subFolderRecord(200 + i, `Subfolder ${i + 1}`)),
+    ];
+    const pageSize = 20;
     return [
       200,
       {
-        totalHits: 25,
-        pageNumber: 1,
+        totalHits: records.length,
+        pageNumber,
         _links: [],
         parentId: 100,
-        records: Array.from({ length: 5 }, (_, i) => subFolderRecord(220 + i, `Subfolder ${20 + i + 1}`)),
+        records: records.slice(pageNumber * pageSize, (pageNumber + 1) * pageSize),
       },
     ];
   });
@@ -153,6 +147,7 @@ const setupApiMocks = () => {
       parentFolderId: number;
     };
     const newFolderId = 999;
+    createdSubfolder = subFolderRecord(newFolderId, requestBody.name);
     return [
       200,
       {
@@ -340,6 +335,32 @@ describe("FolderTree", () => {
     const newFolder = matches.find((item) => item.getAttribute("aria-checked") === "true");
     expect(newFolder).toBeDefined();
     expect(newFolder).toBeVisible();
+  });
+
+  test("refreshes pagination after creating a subfolder", async () => {
+    render(<TestFolderTreeExample />);
+    await screen.findByRole("treeitem", { name: "Research Projects" });
+    const researchProjectsContent = getTreeItemContent("Research Projects");
+    const user = userEvent.setup();
+    await user.click(researchProjectsContent);
+    await screen.findByText("Subfolder 1");
+    await user.click(
+      within(researchProjectsContent).getByRole("button", {
+        name: "common:folderTree.addSubfolder",
+      }),
+    );
+    const dialog = await screen.findByRole("dialog", { name: "common:folderTree.createFolder.title" });
+    await user.type(within(dialog).getByLabelText("common:folderTree.createFolder.folderName"), "New Test Folder");
+    await user.click(within(dialog).getByRole("button", { name: "common:actions.create" }));
+    const newFolderMatches = await screen.findAllByRole("treeitem", {
+      name: /New Test Folder/,
+    });
+    expect(newFolderMatches.some((item) => item.getAttribute("aria-checked") === "true")).toBe(true);
+
+    const loadMore = (await screen.findAllByRole("button", { name: "common:folderTree.loadMore" }))[0];
+    await user.click(loadMore);
+
+    expect(await screen.findByText("Subfolder 25")).toBeVisible();
   });
 
   test("Prevents creating folders with empty names", async () => {

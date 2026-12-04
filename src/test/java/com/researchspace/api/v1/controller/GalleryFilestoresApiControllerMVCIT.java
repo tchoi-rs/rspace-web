@@ -276,6 +276,18 @@ public class GalleryFilestoresApiControllerMVCIT extends API_MVC_TestBase {
           richTextUpdater.generateURLStringForNfs(store.getId(), "/XRD/run.dat", false));
       recordMgr.saveStructuredDocument(doc.getId(), anyUser.getUsername(), true, null);
 
+      User otherUser = getSysAdminUser();
+      String otherApiKey = createNewSysAdminApiKey();
+      mockMvc
+          .perform(
+              createBuilderForGet(
+                      API_VERSION.ONE,
+                      otherApiKey,
+                      "/gallery/filestores/" + store.getId() + "/linkedDocuments",
+                      otherUser)
+                  .param("remotePath", "/XRD/run.dat"))
+          .andExpect(status().isNotFound());
+
       MvcResult result =
           mockMvc
               .perform(

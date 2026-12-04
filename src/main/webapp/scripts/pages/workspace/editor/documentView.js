@@ -514,12 +514,12 @@ function _updateAutosavedFields(data) {
 
     if (attr == "date") {
       $field.find("input[name='dateField_" + value.id + "']").val(value.fieldData);
-      $("#plainText_" + value.id).html(value.fieldData);
+      $("#plainText_" + value.id).text(value.fieldData);
       return;
     }
     if (attr == "time") {
       $field.find("input[name='timeField_" + value.id + "']").val(value.fieldData);
-      $("#plainText_" + value.id).html(value.fieldData);
+      $("#plainText_" + value.id).text(value.fieldData);
       return;
     }
     if (attr == "choice") {
@@ -562,7 +562,7 @@ function _updateAutosavedFields(data) {
     }
     if (attr == "string" || attr == "number") {
       $field.find("input[name='fieldData']").val(value.fieldData);
-      $("#plainText_" + value.id).html(value.fieldData);
+      $("#plainText_" + value.id).text(value.fieldData);
       return;
     }
     console.log('unknown attr: ' + attr);

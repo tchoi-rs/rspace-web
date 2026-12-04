@@ -1,4 +1,4 @@
-import { isNotNil, pick, pickBy, zipWith } from "es-toolkit";
+import { pick, pickBy, zipWith } from "es-toolkit";
 import { action, computed, makeObservable, observable, runInAction } from "mobx";
 import i18n from "@/modules/common/i18n";
 import { formatList } from "@/modules/common/i18n/listFormat";
@@ -96,7 +96,7 @@ export const getTypeOfField: (field: Field) => FieldType | null = match([
 const transitionMapping = {
   initial: new Set(["parsing", "submitting"]),
   //   clean state, the page has just loaded (or "clear file" button has been pressed)
-  parsing: new Set(["parsed", "parsingFailed"]),
+  parsing: new Set(["initial", "parsed", "parsing", "parsingFailed"]),
   //   selected file is sent to server for parsing; awaiting response
   parsingFailed: new Set(["initial", "parsing"]),
   //   file could not be parsed, user must select a new file
@@ -307,6 +307,8 @@ export class ColumnFieldMap {
 }
 
 export default class Import {
+  private parseGeneration = 0;
+
   /*
    * The CSV files to import, per recordType.
    * Can be POSTed indivudually or together.
@@ -453,6 +455,10 @@ export default class Import {
   }
 
   setCurrentRecordType(value: ImportRecordType) {
+    if (value !== this.recordType) {
+      this.parseGeneration += 1;
+      if (this.state.isCurrentState("parsing")) this.state.transitionTo("initial");
+    }
     this.recordType = value;
   }
 
@@ -732,6 +738,9 @@ export default class Import {
   }
 
   async parseCsvFile(): Promise<void> {
+    const generation = ++this.parseGeneration;
+    const recordType = this.recordType;
+    const file = this.fileByRecordType;
     const state = this.state;
     state.transitionTo("parsing", () => ({}));
 
@@ -766,11 +775,11 @@ export default class Import {
 
     try {
       const params = new FormData();
-      if (!this.someFileSubmitted) {
+      if (!file) {
         throw new Error("No file set");
       } else {
-        params.append("recordType", this.recordType);
-        params.append("file", this.fileByRecordType as Blob);
+        params.append("recordType", recordType);
+        params.append("file", file);
 
         const { data } = await ApiService.post<{
           columnNames: Array<string>;
@@ -782,6 +791,9 @@ export default class Import {
           radioOptionsForColumn?: { [column: string]: Array<string> };
           fieldMappings?: Record<string, string>;
         }>("/import/parseFile", params);
+
+        if (generation !== this.parseGeneration || this.recordType !== recordType || this.fileByRecordType !== file)
+          return;
 
         if (this.isSamplesImport) {
           if (!(Boolean(data?.fieldNameForColumnName) && typeof data.fieldNameForColumnName === "object"))
@@ -917,6 +929,8 @@ export default class Import {
         if (this.nameFieldIsSelected) state.transitionTo("nameSelected");
       }
     } catch (error) {
+      if (generation !== this.parseGeneration || this.recordType !== recordType || this.fileByRecordType !== file)
+        return;
       console.error("parsing failed", error);
       this.state.transitionTo("parsingFailed", () => ({
         fileErrorMessage: Parsers.objectPath(["response", "data", "message"], error)
@@ -948,13 +962,13 @@ export default class Import {
     const templateFieldWithMappings: Array<{
       field: TemplateField;
       mapping: ColumnFieldMap;
-    }> = zipWith(
-      this.templateInfo.fields,
-      this.templateInfo.fields
-        .map(({ name }) => this.samplesMappings.find((f) => f.fieldName === name) ?? null)
-        .filter(isNotNil),
-      (f, m) => ({ field: f, mapping: m }),
-    );
+    }> = this.templateInfo.fields.map((field) => {
+      const mapping = this.samplesMappings.find(
+        ({ columnName }) => this.fieldNameForColumnName[columnName] === field.name,
+      );
+      if (!mapping) throw new Error(`No mapping found for template field "${field.name}".`);
+      return { field, mapping };
+    });
     const processedFields = templateFieldWithMappings
       .filter(({ mapping: { selected } }) => selected)
       .filter(({ mapping: { field } }) => field === Fields.custom)
@@ -989,13 +1003,13 @@ export default class Import {
     const templateFieldWithMappings: Array<{
       field: { name: string; type: string; [key: string]: unknown };
       mapping: ColumnFieldMap;
-    }> = zipWith(
-      this.instrumentTemplateInfo.fields,
-      this.instrumentTemplateInfo.fields
-        .map(({ name }) => this.instrumentsMappings.find((f) => f.fieldName === name) ?? null)
-        .filter(isNotNil),
-      (f, m) => ({ field: f, mapping: m }),
-    );
+    }> = this.instrumentTemplateInfo.fields.map((field) => {
+      const mapping = this.instrumentsMappings.find(
+        ({ columnName }) => this.fieldNameForColumnName[columnName] === field.name,
+      );
+      if (!mapping) throw new Error(`No mapping found for instrument template field "${field.name}".`);
+      return { field, mapping };
+    });
     const processedFields = templateFieldWithMappings
       .filter(({ mapping: { selected } }) => selected)
       .filter(({ mapping: { field } }) => field === Fields.custom)

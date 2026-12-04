@@ -188,8 +188,15 @@ export default class MaterialsStore {
 
   replaceListInField(list: ListOfMaterials, fieldId: ElnFieldId) {
     const fl = this.fieldLists.get(fieldId);
-    if (!fl) return;
+    if (!fl) {
+      void this.getFieldMaterialsListings(fieldId).catch(() => {});
+      return;
+    }
     const i = fl.findIndex((l) => l.id === list.id);
+    if (i === -1) {
+      void this.getFieldMaterialsListings(fieldId).catch(() => {});
+      return;
+    }
     fl.splice(i, 1, list);
     this.fieldLists.set(fieldId, fl);
   }

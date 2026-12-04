@@ -228,15 +228,12 @@ $(document).ready(function () {
 });
 
 function unlockform() {
-  $.ajaxSetup({
+  $.ajax({
+    url: createURL('/workspace/editor/form/unlockform'),
+    method: 'POST',
+    data: { id: recordId },
     async: false
   });
-  var data = {
-    id: recordId
-  };
-  $.post(createURL('/workspace/editor/form/unlockform'), data,
-    function () {
-    });
 }
 
 /**
@@ -822,10 +819,26 @@ function fieldFormValidation(field) {
 
     const addDisplayOptionForRadio = (radioName) => {
       if(radioName) {
-        $('#radioFields').append("<li style='white-space: normal;cursor: pointer'><input type='radio' name='fieldDefaultRadio' value='" +
-            radioName + "'> <input type='hidden' name='fieldRadios' value='" + RS.escapeHtml(radioName) + "'> " +
-            RS.escapeHtml(radioName) + " <a href='#' id='"+delete_radio_id_prefix+RS.escapeHtml(radioName)+"' " +
-            "style='font-weight:bold;' class='deleteRadio'>" + RS.msg("legacyjs.workspace.form.deleteLink") + "</a></li>");
+        const listItem = document.createElement('li');
+        listItem.style.whiteSpace = 'normal';
+        listItem.style.cursor = 'pointer';
+        const radio = document.createElement('input');
+        radio.type = 'radio';
+        radio.name = 'fieldDefaultRadio';
+        radio.value = radioName;
+        const storedValue = document.createElement('input');
+        storedValue.type = 'hidden';
+        storedValue.name = 'fieldRadios';
+        storedValue.value = radioName;
+        const deleteLink = document.createElement('a');
+        deleteLink.href = '#';
+        deleteLink.id = delete_radio_id_prefix + radioName;
+        deleteLink.style.fontWeight = 'bold';
+        deleteLink.className = 'deleteRadio';
+        deleteLink.textContent = RS.msg("legacyjs.workspace.form.deleteLink");
+        listItem.append(radio, document.createTextNode(' '), storedValue,
+          document.createTextNode(' ' + radioName + ' '), deleteLink);
+        $('#radioFields').append(listItem);
       }
     }
   } else if (field == "Choice") {
@@ -836,9 +849,23 @@ function fieldFormValidation(field) {
     $('#addChoice').click(function () {
       var choiceName = $("#addChoiceName").val();
       if ("" !== choiceName) {
-        $('#choiceFields').append("<li><input type=\"checkbox\" name=\"fieldSelectedChoices\" value=\"" +
-          choiceName + "\"> <input type=\"hidden\" name=\"fieldChoices\" value=\"" + RS.escapeHtml(choiceName) + "\"> " +
-          RS.escapeHtml(choiceName) + " <a href=\"#\" style=\"font-weight:bold;\" class=\"deleteChoice\">" + RS.msg("legacyjs.workspace.form.deleteLink") + "</a></li>");
+        const listItem = document.createElement('li');
+        const checkbox = document.createElement('input');
+        checkbox.type = 'checkbox';
+        checkbox.name = 'fieldSelectedChoices';
+        checkbox.value = choiceName;
+        const storedValue = document.createElement('input');
+        storedValue.type = 'hidden';
+        storedValue.name = 'fieldChoices';
+        storedValue.value = choiceName;
+        const deleteLink = document.createElement('a');
+        deleteLink.href = '#';
+        deleteLink.style.fontWeight = 'bold';
+        deleteLink.className = 'deleteChoice';
+        deleteLink.textContent = RS.msg("legacyjs.workspace.form.deleteLink");
+        listItem.append(checkbox, document.createTextNode(' '), storedValue,
+          document.createTextNode(' ' + choiceName + ' '), deleteLink);
+        $('#choiceFields').append(listItem);
         $("#addChoiceName").val("");
         $("#addChoiceName").focus();
         $('.deleteChoice').click(function () {
@@ -1817,18 +1844,16 @@ function saveForm() {
 
 function updateForm() {
   RS.blockPage(RS.msg("legacyjs.workspace.form.updatingFormBlock"));
-  $.ajaxSetup({
-    async: false
-  });
 
-  var jqxhr = $.post(createURL("/workspace/editor/form/ajax/updateForm"), {
-    templateId: recordId
-  }, function (data) {
+  var jqxhr = $.ajax({
+    url: createURL("/workspace/editor/form/ajax/updateForm"),
+    method: 'POST',
+    data: { templateId: recordId },
+    dataType: 'json',
+    async: false
+  }).done(function (data) {
     if (data.data !== null) {
       wasAutosaved = false;
-      $.ajaxSetup({
-        async: true
-      });
       RS.unblockPage();
       $('#noMessages').html(RS.msg("legacyjs.workspace.form.formUpdatedMessage"));
       setTimeout(function () {
@@ -1837,12 +1862,9 @@ function updateForm() {
 
     } else if (data.errorMsg !== null) {
       apprise(RS.msg("legacyjs.workspace.form.fieldErrors", getValidationErrorString(data.errorMsg)));
-      $.ajaxSetup({
-        async: true
-      });
       RS.unblockPage();
     }
-  }, "json");
+  });
 
   jqxhr.fail(function () {
     RS.ajaxFailed(RS.msg("legacyjs.workspace.form.updatingFormAction"), true, jqxhr);
@@ -1910,28 +1932,23 @@ function changeOrder() {
 
 function abandonUpdateForm() {
   RS.blockPage(RS.msg("legacyjs.workspace.form.abandoningFormUpdatesBlock"));
-  $.ajaxSetup({
-    async: false
-  });
 
-  var jqxhr = $.post(createURL("/workspace/editor/form/ajax/abandonUpdateForm"), {
-    templateId: recordId
-  }, function (data) {
+  var jqxhr = $.ajax({
+    url: createURL("/workspace/editor/form/ajax/abandonUpdateForm"),
+    method: 'POST',
+    data: { templateId: recordId },
+    dataType: 'json',
+    async: false
+  }).done(function (data) {
     if (data.data !== null) {
       wasAutosaved = false;
-      $.ajaxSetup({
-        async: true
-      });
       RS.unblockPage();
       window.location = createURL(LISTFORMS_BY_MODFICATIONDATE_DESC);
     } else if (data.errorMsg !== null) {
       apprise(RS.msg("legacyjs.workspace.form.fieldErrors", getValidationErrorString(data.errorMsg)));
-      $.ajaxSetup({
-        async: true
-      });
       RS.unblockPage();
     }
-  }, "json");
+  });
 
   jqxhr.fail(function () {
     RS.ajaxFailed(RS.msg("legacyjs.workspace.form.revertingFormAction"), true, jqxhr)

@@ -527,8 +527,6 @@ export default class SampleModel
     min: { numericValue: number; unitId: number } | null,
     max: { numericValue: number; unitId: number } | null,
   ) {
-    if (!min || !max) return;
-
     this.setAttributes({
       storageTempMin: min,
       storageTempMax: max,
@@ -877,8 +875,8 @@ export default class SampleModel
             explanation: i18n.t("inventory:sample.createOptions.newSubsamples.countExplanation"),
             state: this.createOptionsParametersState.newSubsamplesCount,
             validState: () =>
-              this.createOptionsParametersState.split.copies >= 2 &&
-              this.createOptionsParametersState.split.copies <= 100,
+              this.createOptionsParametersState.newSubsamplesCount.count >= 1 &&
+              this.createOptionsParametersState.newSubsamplesCount.count <= 100,
           },
           {
             label: i18n.t("inventory:sample.createOptions.newSubsamples.quantityLabel"),

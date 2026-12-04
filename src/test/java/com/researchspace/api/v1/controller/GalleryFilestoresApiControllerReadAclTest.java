@@ -10,13 +10,16 @@ import com.researchspace.model.User;
 import com.researchspace.model.netfiles.NfsFileStore;
 import com.researchspace.model.netfiles.NfsFileSystem;
 import com.researchspace.netfiles.ApiNfsCredentials;
+import com.researchspace.netfiles.NfsClient;
 import com.researchspace.netfiles.NfsFactory;
+import com.researchspace.netfiles.NfsFileTreeNode;
 import com.researchspace.properties.IPropertyHolder;
 import com.researchspace.service.NfsFileHandler;
 import com.researchspace.service.NfsManager;
 import com.researchspace.service.RecordDeletionManager;
 import com.researchspace.testutils.GalleryFilestoreTestUtils;
 import jakarta.servlet.http.HttpServletResponse;
+import jakarta.ws.rs.NotFoundException;
 import java.io.IOException;
 import org.apache.shiro.authz.AuthorizationException;
 import org.junit.jupiter.api.BeforeEach;
@@ -33,6 +36,7 @@ class GalleryFilestoresApiControllerReadAclTest {
   @Mock private RecordDeletionManager deletionManager;
   @Mock private NfsFileHandler nfsFileHandler;
   @Mock private NfsFactory nfsFactory;
+  @Mock private NfsClient nfsClient;
   @Mock private IPropertyHolder propertyHolder;
   @Mock private GalleryFilestoresCredentialsStore credentialsStore;
   @Mock private User user;
@@ -77,7 +81,7 @@ class GalleryFilestoresApiControllerReadAclTest {
         GalleryFilestoreTestUtils.createS3FileSystemAndFileStore(filestoreId, "fs", user);
     filestore.getFileSystem().setReadAllowlist("alice");
     filestore.getFileSystem().setWriteAllowlist(null);
-    when(nfsManager.getNfsFileStore(filestoreId)).thenReturn(filestore);
+    when(nfsManager.getNfsFileStoreForUser(filestoreId, user)).thenReturn(filestore);
 
     assertThrows(
         AuthorizationException.class, () -> controller.browseFilestore(filestoreId, null, user));
@@ -92,13 +96,54 @@ class GalleryFilestoresApiControllerReadAclTest {
         GalleryFilestoreTestUtils.createS3FileSystemAndFileStore(filestoreId, "fs", user);
     filestore.getFileSystem().setReadAllowlist("alice");
     filestore.getFileSystem().setWriteAllowlist(null);
-    when(nfsManager.getNfsFileStore(filestoreId)).thenReturn(filestore);
+    when(nfsManager.getNfsFileStoreForUser(filestoreId, user)).thenReturn(filestore);
 
     assertThrows(
         AuthorizationException.class,
         () -> controller.downloadFromFilestore(filestoreId, "some/path", null, user, response));
 
     verify(nfsFactory, never()).getNfsClient(any(), any(), any());
+  }
+
+  @Test
+  void browseFilestore_nonOwnerCannotUseReadableSharedFilesystemHandle() {
+    Long filestoreId = 1L;
+    when(nfsManager.getNfsFileStoreForUser(filestoreId, user)).thenReturn(null);
+
+    assertThrows(
+        NotFoundException.class, () -> controller.browseFilestore(filestoreId, null, user));
+
+    verify(nfsFactory, never()).getNfsClient(any(), any(), any());
+  }
+
+  @Test
+  void browseFilestore_ownerOnSharedMountStillUsesFilesystemReadAcl() throws Exception {
+    Long filestoreId = 1L;
+    NfsFileStore filestore =
+        GalleryFilestoreTestUtils.createS3FileSystemAndFileStore(filestoreId, "fs", user);
+    filestore.getFileSystem().setReadAllowlist(USERNAME);
+    filestore.getFileSystem().setWriteAllowlist(null);
+    when(nfsManager.getNfsFileStoreForUser(filestoreId, user)).thenReturn(filestore);
+    when(nfsFactory.getNfsClient(USERNAME, null, filestore.getFileSystem())).thenReturn(nfsClient);
+    NfsFileTreeNode root = new NfsFileTreeNode();
+    root.setNodePath(filestore.getPath());
+    when(nfsClient.createFileTree(filestore.getPath(), null, filestore)).thenReturn(root);
+
+    controller.browseFilestore(filestoreId, null, user);
+
+    verify(nfsFactory).getNfsClient(USERNAME, null, filestore.getFileSystem());
+  }
+
+  @Test
+  void downloadFromFilestore_nonOwnerCannotUseReadableSharedFilesystemHandle() throws IOException {
+    Long filestoreId = 1L;
+    when(nfsManager.getNfsFileStoreForUser(filestoreId, user)).thenReturn(null);
+
+    assertThrows(
+        NotFoundException.class,
+        () -> controller.downloadFromFilestore(filestoreId, "some/path", null, user, response));
+
+    verify(nfsFileHandler, never()).downloadNfsFileToRSpace(any(), any());
   }
 
   @Test

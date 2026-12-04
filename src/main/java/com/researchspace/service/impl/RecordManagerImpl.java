@@ -798,6 +798,8 @@ public class RecordManagerImpl implements RecordManager {
 
     User userEditor = userDao.getUserByUsername(userName);
     StructuredDocument structuredDocument = (StructuredDocument) get(structuredDocumentId);
+    permissnUtils.assertIsPermitted(
+        structuredDocument, PermissionType.WRITE, userEditor, "cancel document autosaved edits");
     assertNotEditedByOther(userEditor, structuredDocument);
 
     List<Field> listFields = structuredDocument.getFields();

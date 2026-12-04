@@ -136,18 +136,22 @@ const DialogContent = observer(
                         ...channel,
                       };
                       delete params.optionsId;
-                      const newState = await saveAppOptions("SLACK", Optional.present(channel.optionsId), params);
+                      const { state: newState, savedOptionsId } = await saveAppOptions(
+                        "SLACK",
+                        Optional.present(channel.optionsId),
+                        params,
+                      );
+                      const newCreds = ArrayUtils.all(newState.credentials)
+                        .toResult(() => new Error(t("integrations.slack.errors.resultsUnavailable")))
+                        .elseThrow();
+                      const indexOfNewConfig = newCreds.findIndex((c) => c.optionsId === savedOptionsId);
+                      const current = copyOfChannels.findIndex((c) => c.optionsId === channel.optionsId);
+                      if (indexOfNewConfig === -1 || current === -1) {
+                        throw new Error(t("integrations.slack.errors.resultsUnavailable"));
+                      }
                       runInAction(() => {
                         integrationState.credentials = newState.credentials;
-                        const newCreds = ArrayUtils.all(newState.credentials)
-                          .toResult(() => new Error(t("integrations.slack.errors.resultsUnavailable")))
-                          .elseThrow();
-                        const indexOfNewConfig = newCreds.findIndex((c) => c.optionsId === channel.optionsId);
-                        if (indexOfNewConfig === -1) throw new Error(t("integrations.slack.errors.resultsUnavailable"));
-
-                        // by identity, as a refetch during the save can move the row
-                        const current = copyOfChannels.indexOf(channel);
-                        if (current !== -1) copyOfChannels.splice(current, 1, observable(newCreds[indexOfNewConfig]));
+                        copyOfChannels.splice(current, 1, observable(newCreds[indexOfNewConfig]));
                       });
                       addAlert(
                         mkAlert({
@@ -203,11 +207,14 @@ const DialogContent = observer(
                           await deleteAppOptions("SLACK", channel.optionsId);
                           runInAction(() => {
                             const localIndex = copyOfChannels.findIndex((c) => c.optionsId === channel.optionsId);
-                            if (localIndex !== -1) copyOfChannels.splice(localIndex, 1);
                             const credentialIndex = integrationState.credentials.findIndex((credential) =>
                               credential.map(({ optionsId }) => optionsId === channel.optionsId).orElse(false),
                             );
-                            if (credentialIndex !== -1) integrationState.credentials.splice(credentialIndex, 1);
+                            if (localIndex === -1 || credentialIndex === -1) {
+                              throw new Error(t("integrations.slack.errors.resultsUnavailable"));
+                            }
+                            copyOfChannels.splice(localIndex, 1);
+                            integrationState.credentials.splice(credentialIndex, 1);
                           });
                           addAlert(
                             mkAlert({

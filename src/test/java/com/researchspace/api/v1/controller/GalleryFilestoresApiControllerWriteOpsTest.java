@@ -144,7 +144,7 @@ class GalleryFilestoresApiControllerWriteOpsTest {
   }
 
   private void stubUploadPrerequisites() throws IOException {
-    when(nfsManager.getNfsFileStore(validFilestorePathId))
+    when(nfsManager.getNfsFileStoreForUser(validFilestorePathId, user))
         .thenReturn(
             GalleryFilestoreTestUtils.createIrodsFileSystemAndFileStore(
                 validFilestorePathId, "Filestore_1", user));
@@ -249,8 +249,8 @@ class GalleryFilestoresApiControllerWriteOpsTest {
     NfsFileStore dstFilestore =
         GalleryFilestoreTestUtils.createS3FileSystemAndFileStore(dstId, "dst", user);
     dstFilestore.setPath("shared-root");
-    when(nfsManager.getNfsFileStore(srcId)).thenReturn(srcFilestore);
-    when(nfsManager.getNfsFileStore(dstId)).thenReturn(dstFilestore);
+    when(nfsManager.getNfsFileStoreForUser(srcId, user)).thenReturn(srcFilestore);
+    when(nfsManager.getNfsFileStoreForUser(dstId, user)).thenReturn(dstFilestore);
     WritableNfsClient srcClient = mock(WritableNfsClient.class);
     WritableNfsClient destClient = mock(WritableNfsClient.class);
     when(srcClient.supportsServerSideTransfer()).thenReturn(true);
@@ -272,9 +272,9 @@ class GalleryFilestoresApiControllerWriteOpsTest {
       throws BindException, IOException {
     Long srcId = 10L;
     Long dstId = 20L;
-    when(nfsManager.getNfsFileStore(srcId))
+    when(nfsManager.getNfsFileStoreForUser(srcId, user))
         .thenReturn(GalleryFilestoreTestUtils.createS3FileSystemAndFileStore(srcId, "src", user));
-    when(nfsManager.getNfsFileStore(dstId))
+    when(nfsManager.getNfsFileStoreForUser(dstId, user))
         .thenReturn(GalleryFilestoreTestUtils.createS3FileSystemAndFileStore(dstId, "dst", user));
     WritableNfsClient srcClient = mock(WritableNfsClient.class);
     WritableNfsClient destClient = mock(WritableNfsClient.class);
@@ -299,9 +299,9 @@ class GalleryFilestoresApiControllerWriteOpsTest {
       throws BindException, IOException {
     Long srcId = 10L;
     Long dstId = 20L;
-    when(nfsManager.getNfsFileStore(srcId))
+    when(nfsManager.getNfsFileStoreForUser(srcId, user))
         .thenReturn(GalleryFilestoreTestUtils.createS3FileSystemAndFileStore(srcId, "src", user));
-    when(nfsManager.getNfsFileStore(dstId))
+    when(nfsManager.getNfsFileStoreForUser(dstId, user))
         .thenReturn(GalleryFilestoreTestUtils.createS3FileSystemAndFileStore(dstId, "dst", user));
     WritableNfsClient srcClient = mock(WritableNfsClient.class);
     WritableNfsClient destClient = mock(WritableNfsClient.class);
@@ -327,9 +327,9 @@ class GalleryFilestoresApiControllerWriteOpsTest {
       throws BindException, IOException {
     Long srcId = 10L;
     Long dstId = 20L;
-    when(nfsManager.getNfsFileStore(srcId))
+    when(nfsManager.getNfsFileStoreForUser(srcId, user))
         .thenReturn(GalleryFilestoreTestUtils.createS3FileSystemAndFileStore(srcId, "src", user));
-    when(nfsManager.getNfsFileStore(dstId))
+    when(nfsManager.getNfsFileStoreForUser(dstId, user))
         .thenReturn(GalleryFilestoreTestUtils.createS3FileSystemAndFileStore(dstId, "dst", user));
     WritableNfsClient srcClient = mock(WritableNfsClient.class);
     WritableNfsClient destClient = mock(WritableNfsClient.class);
@@ -353,9 +353,9 @@ class GalleryFilestoresApiControllerWriteOpsTest {
       throws BindException, IOException {
     Long srcId = 10L;
     Long dstId = 20L;
-    when(nfsManager.getNfsFileStore(srcId))
+    when(nfsManager.getNfsFileStoreForUser(srcId, user))
         .thenReturn(GalleryFilestoreTestUtils.createS3FileSystemAndFileStore(srcId, "src", user));
-    when(nfsManager.getNfsFileStore(dstId))
+    when(nfsManager.getNfsFileStoreForUser(dstId, user))
         .thenReturn(GalleryFilestoreTestUtils.createS3FileSystemAndFileStore(dstId, "dst", user));
     WritableNfsClient srcClient = mock(WritableNfsClient.class);
     WritableNfsClient destClient = mock(WritableNfsClient.class);
@@ -383,9 +383,9 @@ class GalleryFilestoresApiControllerWriteOpsTest {
       throws BindException, IOException {
     Long srcId = 10L;
     Long dstId = 20L;
-    when(nfsManager.getNfsFileStore(srcId))
+    when(nfsManager.getNfsFileStoreForUser(srcId, user))
         .thenReturn(GalleryFilestoreTestUtils.createS3FileSystemAndFileStore(srcId, "src", user));
-    when(nfsManager.getNfsFileStore(dstId))
+    when(nfsManager.getNfsFileStoreForUser(dstId, user))
         .thenReturn(GalleryFilestoreTestUtils.createS3FileSystemAndFileStore(dstId, "dst", user));
     WritableNfsClient srcClient = mock(WritableNfsClient.class);
     WritableNfsClient destClient = mock(WritableNfsClient.class);
@@ -409,9 +409,9 @@ class GalleryFilestoresApiControllerWriteOpsTest {
   void transferBetweenFilestores_backendNotSupportingTransfer_throwsUnsupportedOperation() {
     Long srcId = 10L;
     Long dstId = 20L;
-    when(nfsManager.getNfsFileStore(srcId))
+    when(nfsManager.getNfsFileStoreForUser(srcId, user))
         .thenReturn(GalleryFilestoreTestUtils.createS3FileSystemAndFileStore(srcId, "src", user));
-    when(nfsManager.getNfsFileStore(dstId))
+    when(nfsManager.getNfsFileStoreForUser(dstId, user))
         .thenReturn(GalleryFilestoreTestUtils.createS3FileSystemAndFileStore(dstId, "dst", user));
     // writable but supportsServerSideTransfer() == false — must be rejected
     WritableNfsClient nonTransferCapable = mock(WritableNfsClient.class);
@@ -431,9 +431,9 @@ class GalleryFilestoresApiControllerWriteOpsTest {
   void transferBetweenFilestores_nonWritableBackend_throwsUnsupportedOperation() {
     Long srcId = 10L;
     Long dstId = 20L;
-    when(nfsManager.getNfsFileStore(srcId))
+    when(nfsManager.getNfsFileStoreForUser(srcId, user))
         .thenReturn(GalleryFilestoreTestUtils.createS3FileSystemAndFileStore(srcId, "src", user));
-    when(nfsManager.getNfsFileStore(dstId))
+    when(nfsManager.getNfsFileStoreForUser(dstId, user))
         .thenReturn(GalleryFilestoreTestUtils.createS3FileSystemAndFileStore(dstId, "dst", user));
     // backend returns a plain NfsClient that is NOT a WritableNfsClient → must produce UOE (501)
     NfsClient nonWritable = mock(NfsClient.class);
@@ -457,8 +457,8 @@ class GalleryFilestoresApiControllerWriteOpsTest {
     NfsFileStore srcFilestore =
         GalleryFilestoreTestUtils.createS3FileSystemAndFileStore(srcId, "src", user);
     srcFilestore.setPath("src-root");
-    when(nfsManager.getNfsFileStore(srcId)).thenReturn(srcFilestore);
-    when(nfsManager.getNfsFileStore(dstId))
+    when(nfsManager.getNfsFileStoreForUser(srcId, user)).thenReturn(srcFilestore);
+    when(nfsManager.getNfsFileStoreForUser(dstId, user))
         .thenReturn(GalleryFilestoreTestUtils.createS3FileSystemAndFileStore(dstId, "dst", user));
     WritableNfsClient srcClient = mock(WritableNfsClient.class);
     WritableNfsClient destClient = mock(WritableNfsClient.class);
@@ -483,12 +483,12 @@ class GalleryFilestoresApiControllerWriteOpsTest {
       throws BindException, IOException {
     Long srcId = 10L;
     Long dstId = 20L;
-    when(nfsManager.getNfsFileStore(srcId))
+    when(nfsManager.getNfsFileStoreForUser(srcId, user))
         .thenReturn(GalleryFilestoreTestUtils.createS3FileSystemAndFileStore(srcId, "src", user));
     NfsFileStore dstFilestore =
         GalleryFilestoreTestUtils.createS3FileSystemAndFileStore(dstId, "dst", user);
     dstFilestore.setPath("dst-root");
-    when(nfsManager.getNfsFileStore(dstId)).thenReturn(dstFilestore);
+    when(nfsManager.getNfsFileStoreForUser(dstId, user)).thenReturn(dstFilestore);
     WritableNfsClient srcClient = mock(WritableNfsClient.class);
     WritableNfsClient destClient = mock(WritableNfsClient.class);
     when(srcClient.supportsServerSideTransfer()).thenReturn(true);
@@ -510,12 +510,12 @@ class GalleryFilestoresApiControllerWriteOpsTest {
       throws BindException, IOException {
     Long srcId = 10L;
     Long dstId = 20L;
-    when(nfsManager.getNfsFileStore(srcId))
+    when(nfsManager.getNfsFileStoreForUser(srcId, user))
         .thenReturn(GalleryFilestoreTestUtils.createS3FileSystemAndFileStore(srcId, "src", user));
     NfsFileStore dstFilestore =
         GalleryFilestoreTestUtils.createS3FileSystemAndFileStore(dstId, "dst", user);
     dstFilestore.setPath("dst-root");
-    when(nfsManager.getNfsFileStore(dstId)).thenReturn(dstFilestore);
+    when(nfsManager.getNfsFileStoreForUser(dstId, user)).thenReturn(dstFilestore);
     WritableNfsClient srcClient = mock(WritableNfsClient.class);
     WritableNfsClient destClient = mock(WritableNfsClient.class);
     when(srcClient.supportsServerSideTransfer()).thenReturn(true);
@@ -540,8 +540,8 @@ class GalleryFilestoresApiControllerWriteOpsTest {
     NfsFileStore srcFilestore =
         GalleryFilestoreTestUtils.createS3FileSystemAndFileStore(srcId, "src", user);
     srcFilestore.setPath("src-root");
-    when(nfsManager.getNfsFileStore(srcId)).thenReturn(srcFilestore);
-    when(nfsManager.getNfsFileStore(dstId))
+    when(nfsManager.getNfsFileStoreForUser(srcId, user)).thenReturn(srcFilestore);
+    when(nfsManager.getNfsFileStoreForUser(dstId, user))
         .thenReturn(GalleryFilestoreTestUtils.createS3FileSystemAndFileStore(dstId, "dst", user));
     WritableNfsClient srcClient = mock(WritableNfsClient.class);
     WritableNfsClient destClient = mock(WritableNfsClient.class);
@@ -591,7 +591,7 @@ class GalleryFilestoresApiControllerWriteOpsTest {
     NfsFileSystem restrictedFs = restrictedFilestore.getFileSystem();
     restrictedFs.setReadAllowlist("*");
     restrictedFs.setWriteAllowlist("alice"); // USER's username is "username", not "alice"
-    when(nfsManager.getNfsFileStore(2L)).thenReturn(restrictedFilestore);
+    when(nfsManager.getNfsFileStoreForUser(2L, user)).thenReturn(restrictedFilestore);
     when(user.getUsername()).thenReturn(USERNAME);
 
     ApiGalleryFilestoreOperationRequest request =
@@ -611,12 +611,12 @@ class GalleryFilestoresApiControllerWriteOpsTest {
   void transferBetweenFilestores_userNotOnDestWriteAllowlist_throwsAuthorizationException() {
     Long srcId = 10L;
     Long dstId = 20L;
-    when(nfsManager.getNfsFileStore(srcId))
+    when(nfsManager.getNfsFileStoreForUser(srcId, user))
         .thenReturn(GalleryFilestoreTestUtils.createS3FileSystemAndFileStore(srcId, "src", user));
     NfsFileStore destFilestore =
         GalleryFilestoreTestUtils.createS3FileSystemAndFileStore(dstId, "dst", user);
     destFilestore.getFileSystem().setWriteAllowlist("alice"); // user is "username"
-    when(nfsManager.getNfsFileStore(dstId)).thenReturn(destFilestore);
+    when(nfsManager.getNfsFileStoreForUser(dstId, user)).thenReturn(destFilestore);
     when(user.getUsername()).thenReturn(USERNAME);
 
     ApiGalleryFilestoreTransferRequest request =
@@ -639,8 +639,8 @@ class GalleryFilestoresApiControllerWriteOpsTest {
     srcFilestore
         .getFileSystem()
         .setWriteAllowlist("alice"); // read stays '*', so source is readable
-    when(nfsManager.getNfsFileStore(srcId)).thenReturn(srcFilestore);
-    when(nfsManager.getNfsFileStore(dstId))
+    when(nfsManager.getNfsFileStoreForUser(srcId, user)).thenReturn(srcFilestore);
+    when(nfsManager.getNfsFileStoreForUser(dstId, user))
         .thenReturn(GalleryFilestoreTestUtils.createS3FileSystemAndFileStore(dstId, "dst", user));
     WritableNfsClient srcClient = mock(WritableNfsClient.class);
     WritableNfsClient destClient = mock(WritableNfsClient.class);
@@ -668,8 +668,8 @@ class GalleryFilestoresApiControllerWriteOpsTest {
     NfsFileStore srcFilestore =
         GalleryFilestoreTestUtils.createS3FileSystemAndFileStore(srcId, "src", user);
     srcFilestore.getFileSystem().setWriteAllowlist("alice"); // user is "username"
-    when(nfsManager.getNfsFileStore(srcId)).thenReturn(srcFilestore);
-    when(nfsManager.getNfsFileStore(dstId))
+    when(nfsManager.getNfsFileStoreForUser(srcId, user)).thenReturn(srcFilestore);
+    when(nfsManager.getNfsFileStoreForUser(dstId, user))
         .thenReturn(GalleryFilestoreTestUtils.createS3FileSystemAndFileStore(dstId, "dst", user));
     when(user.getUsername()).thenReturn(USERNAME);
 
@@ -710,7 +710,7 @@ class GalleryFilestoresApiControllerWriteOpsTest {
   private WritableNfsClient setupS3FilestoreWithClient(Long id) {
     NfsFileStore filestore =
         GalleryFilestoreTestUtils.createS3FileSystemAndFileStore(id, "s3fs", user);
-    when(nfsManager.getNfsFileStore(id)).thenReturn(filestore);
+    when(nfsManager.getNfsFileStoreForUser(id, user)).thenReturn(filestore);
     WritableNfsClient s3Client = mock(WritableNfsClient.class);
     when(nfsFactory.getNfsClient(any(), any(), eq(filestore.getFileSystem()))).thenReturn(s3Client);
     return s3Client;
@@ -820,33 +820,38 @@ class GalleryFilestoresApiControllerWriteOpsTest {
   }
 
   @Test
-  void getFilestoreItemLinkedDocuments_mapsReadableRowsAndOwnerOnlyPlaceholders() {
+  void getFilestoreItemLinkedDocuments_ownerMapsReadableRows() {
     RecordInformation readable = new RecordInformation();
     readable.setId(11L);
     readable.setOid(new GlobalIdentifier(GlobalIdPrefix.SD, 11L));
     readable.setName("Doc one");
     readable.setOwnerFullName("Ada Lovelace");
-    RecordInformation hidden = new RecordInformation();
-    hidden.setOwnerFullName("Grace Hopper");
-    when(nfsManager.getNfsFileStore(1L))
+    when(nfsManager.getNfsFileStoreForUser(1L, user))
         .thenReturn(GalleryFilestoreTestUtils.createS3FileSystemAndFileStore(1L, "s3", user));
     when(nfsFieldLinkManager.getLinkedDocuments(1L, "/XRD/run.dat", user))
-        .thenReturn(List.of(readable, hidden));
+        .thenReturn(List.of(readable));
 
     List<ApiGalleryFilestoreLinkedDocument> result =
         controller.getFilestoreItemLinkedDocuments(1L, "/XRD/run.dat", user);
 
-    assertEquals(2, result.size());
+    assertEquals(1, result.size());
     assertEquals("SD11", result.get(0).getGlobalId());
     assertEquals("Doc one", result.get(0).getName());
-    assertNull(result.get(1).getId());
-    assertNull(result.get(1).getGlobalId());
-    assertEquals("Grace Hopper", result.get(1).getOwnerFullName());
+  }
+
+  @Test
+  void getFilestoreItemLinkedDocuments_nonOwnerGetsNotFoundWithoutReadingItemOrLinkIndex() {
+    assertThrows(
+        NotFoundException.class,
+        () -> controller.getFilestoreItemLinkedDocuments(1L, "/XRD/run.dat", user));
+
+    verify(nfsManager).getNfsFileStoreForUser(1L, user);
+    verifyNoInteractions(nfsFactory, nfsFieldLinkManager);
   }
 
   private NfsClient loginToIrodsFilestore() {
     NfsFileStore store = GalleryFilestoreTestUtils.createIrodsFileSystemAndFileStore(1L, "i", user);
-    when(nfsManager.getNfsFileStore(1L)).thenReturn(store);
+    when(nfsManager.getNfsFileStoreForUser(1L, user)).thenReturn(store);
     credentialsStore
         .getCredentialsMapCache()
         .put(
@@ -859,7 +864,7 @@ class GalleryFilestoresApiControllerWriteOpsTest {
 
   @Test
   void getFilestoreItemLinkedDocuments_perUserLoginFilesystemRefusedWithoutLogin() {
-    when(nfsManager.getNfsFileStore(1L))
+    when(nfsManager.getNfsFileStoreForUser(1L, user))
         .thenReturn(GalleryFilestoreTestUtils.createIrodsFileSystemAndFileStore(1L, "i", user));
 
     assertThrows(
@@ -936,7 +941,7 @@ class GalleryFilestoresApiControllerWriteOpsTest {
   void getFilestoreItemLinkedDocuments_perUserLoginChecksNestedFileUnderTheFilestoreBasePath()
       throws IOException {
     NfsClient client = loginToIrodsFilestore();
-    nfsManager.getNfsFileStore(1L).setPath("/data");
+    nfsManager.getNfsFileStoreForUser(1L, user).setPath("/data");
     when(client.queryForNfsFolder(atPath("/data/XRD")))
         .thenReturn(folderListing(new NfsFileDetails("run.dat")));
     NfsFileDetails readable = new NfsFileDetails("run.dat");
@@ -951,7 +956,7 @@ class GalleryFilestoresApiControllerWriteOpsTest {
   void getFilestoreItemLinkedDocuments_perUserLoginChecksNestedFolderUnderTheFilestoreBasePath()
       throws IOException {
     NfsClient client = loginToIrodsFilestore();
-    nfsManager.getNfsFileStore(1L).setPath("/data");
+    nfsManager.getNfsFileStoreForUser(1L, user).setPath("/data");
     when(client.queryForNfsFolder(atPath("/data/XRD")))
         .thenReturn(folderListing(new NfsFolderDetails("raw")));
     when(client.createFileTree(eq("/data/XRD/raw"), any(), any()))
@@ -981,7 +986,7 @@ class GalleryFilestoresApiControllerWriteOpsTest {
   void getFilestoreItemLinkedDocuments_perUserLoginAcceptsFolderListedByItsFullPath()
       throws IOException {
     NfsClient client = loginToIrodsFilestore();
-    nfsManager.getNfsFileStore(1L).setPath("/tempZone/home/alice");
+    nfsManager.getNfsFileStoreForUser(1L, user).setPath("/tempZone/home/alice");
     // iRODS names a listed collection by its absolute path
     when(client.queryForNfsFolder(atPath("/tempZone/home/alice")))
         .thenReturn(folderListing(new NfsFolderDetails("/tempZone/home/alice/test")));

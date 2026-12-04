@@ -240,7 +240,9 @@ public class RSFormController extends BaseController {
   @GetMapping("/ajax/publishAndShare")
   public String publishAndShare(
       Model model, Principal subject, @RequestParam("templateId") Long templateId) {
-    RSForm form = formManager.get(templateId, userManager.getUserByUsername(subject.getName()));
+    User user = userManager.getUserByUsername(subject.getName());
+    RSForm form = formManager.get(templateId, user);
+    permissionUtils.assertIsPermitted(form, PermissionType.SHARE, user, "share form");
     FormSharingCommand formShareComndc = new FormSharingCommand(form);
     model.addAttribute(formShareComndc);
     model.addAttribute("groupAvailableOptionList", formShareComndc.getGroupAvailableOptions());
@@ -316,7 +318,9 @@ public class RSFormController extends BaseController {
 
   @GetMapping("ajax/getFieldById")
   public ModelAndView viewFieldById(@RequestParam("fieldId") long fieldId, Model model) {
+    User subject = userManager.getAuthenticatedUserInSession();
     FieldForm field = formManager.getField(fieldId);
+    permissionUtils.assertIsPermitted(field.getForm(), PermissionType.READ, subject, "read form");
     model.addAttribute("fieldTemplate", field);
     return new ModelAndView("workspace/editor/editform_fieldforms");
   }
@@ -861,7 +865,8 @@ public class RSFormController extends BaseController {
     if (el != null) {
       return new AjaxReturnObject<>(null, el);
     }
-    formManager.saveFormTag(recordId, tagtext);
+    User subject = userManager.getAuthenticatedUserInSession();
+    formManager.saveFormTag(recordId, tagtext, subject);
     return new AjaxReturnObject<>(true, null);
   }
 

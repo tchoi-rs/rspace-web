@@ -4,23 +4,27 @@ import type { MockInstance } from "@vitest/spy";
 import MockAdapter from "axios-mock-adapter";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import axios from "@/common/axios";
-import Galaxy, { type AttachedRecords } from "../Galaxy";
+import Galaxy, { type AttachedRecords, getSelectedAttachmentIds } from "../Galaxy";
 
 const mockAxios = new MockAdapter(axios);
 // simulating the actual events fired in plugin.min.js code for galaxy upload button
+let storedEventName = "";
+let storedFunction = () => {};
 const activeEditorMock = {
-  storedEventName: "",
-  storedFunction: () => {},
-  // eslint-disable-next-line @typescript-eslint/no-empty-object-type
-  // biome-ignore lint/complexity/noBannedTypes: initial biome migration
-  on: function (eventName: string, targetFunction: () => {}) {
-    this.storedEventName = eventName;
-    this.storedFunction = targetFunction;
-  },
+  on: vi.fn((eventName: string, targetFunction: () => void) => {
+    storedEventName = eventName;
+    storedFunction = targetFunction;
+  }),
+  off: vi.fn((eventName: string, targetFunction: () => void) => {
+    if (eventName === storedEventName && targetFunction === storedFunction) {
+      storedEventName = "";
+      storedFunction = () => {};
+    }
+  }),
   // eslint-disable-next-line @typescript-eslint/require-await
-  handleEvent: async function (eventName: string) {
-    if (eventName === this.storedEventName) {
-      this.storedFunction();
+  handleEvent: async (eventName: string) => {
+    if (eventName === storedEventName) {
+      storedFunction();
     }
   },
 };
@@ -40,6 +44,9 @@ let windowParentPostMessageSpy: MockInstance;
 describe("Galaxy Upload Data tests", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    storedEventName = "";
+    storedFunction = () => {};
+    window.localStorage.removeItem("galaxyServerChoice");
     windowParentPostMessageSpy = vi.spyOn(window.parent, "postMessage");
     mockAxios.onGet("/integration/integrationInfo").reply(200, {
       data: {
@@ -84,6 +91,13 @@ describe("Galaxy Upload Data tests", () => {
       });
       expect(radios).toBeInTheDocument();
     });
+    test("keeps a saved authenticated server choice", async () => {
+      window.localStorage.setItem("galaxyServerChoice", JSON.stringify("galaxy us server"));
+
+      render(<Galaxy fieldId="1" recordId="2" attachedFileInfo={[]} />);
+
+      expect(await screen.findByRole("radio", { name: "galaxy us server" })).toBeChecked();
+    });
     test("displays empty table when there is no attached data", async () => {
       render(<Galaxy fieldId="1" recordId="2" attachedFileInfo={[]} />);
       await screen.findByRole("radio", {
@@ -119,6 +133,28 @@ describe("Galaxy Upload Data tests", () => {
         expect(checkBox).toBeChecked();
       });
     });
+    test("normalizes an exclude selection model to the selected attachment IDs", () => {
+      expect(
+        getSelectedAttachmentIds(
+          {
+            type: "exclude",
+            ids: new Set(["excludedID"]),
+          },
+          [...attachedRecords, { id: "excludedID", html: document.createElement("div") }],
+        ),
+      ).toEqual(["attachedID"]);
+    });
+    test("registers one TinyMCE listener and removes it on unmount", async () => {
+      const { rerender, unmount } = render(<Galaxy fieldId="1" recordId="2" attachedFileInfo={[]} />);
+      await screen.findByRole("radio", { name: "galaxy eu server" });
+
+      rerender(<Galaxy fieldId="1" recordId="2" attachedFileInfo={[]} />);
+
+      expect(activeEditorMock.on).toHaveBeenCalledTimes(1);
+      unmount();
+      expect(activeEditorMock.off).toHaveBeenCalledTimes(1);
+      expect(activeEditorMock.off).toHaveBeenCalledWith("galaxy-used", expect.any(Function));
+    });
   });
   describe("uploads data to Galaxy", () => {
     const renderGalaxy = async () => {
@@ -147,7 +183,7 @@ describe("Galaxy Upload Data tests", () => {
       expect(await screen.findByText("workspace:tinymce.galaxy.historyViewedHere")).toBeInTheDocument();
       expect(
         await screen.findByRole("link", { name: "RSPACE_Untitled document_SD375v4_Data_FD229379_1" }),
-      ).toHaveAttribute("href", "https://usegalaxy.org/histories/view?id=f8e722da311b8793");
+      ).toHaveAttribute("href", "https://usegalaxy.eu/histories/view?id=f8e722da311b8793");
     });
     test("once upload complete events are dispatched", async () => {
       await renderGalaxy();
@@ -187,6 +223,20 @@ describe("Galaxy Upload Data tests", () => {
       });
       expect(await screen.findByText("apps:externalWorkflows.error.title")).toBeInTheDocument();
       expect(await screen.findByRole("alert")).toBeInTheDocument();
+    });
+
+    test("reenables closing after a network failure", async () => {
+      await renderGalaxy();
+      mockAxios.onPost("/apps/galaxy/setUpDataInGalaxyFor").networkError();
+
+      await act(async () => {
+        await activeEditorMock.handleEvent("galaxy-used");
+      });
+
+      expect(await screen.findByText("apps:externalWorkflows.error.title")).toBeInTheDocument();
+      expect(windowParentPostMessageSpy).toHaveBeenCalledWith({ mceAction: "uploading-complete" }, "*");
+      expect(windowParentPostMessageSpy).toHaveBeenCalledWith({ mceAction: "enableClose" }, "*");
+      expect(screen.queryByRole("progressbar")).not.toBeInTheDocument();
     });
   });
 });

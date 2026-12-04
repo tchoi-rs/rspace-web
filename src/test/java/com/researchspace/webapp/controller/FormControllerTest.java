@@ -156,6 +156,47 @@ public class FormControllerTest extends SpringTransactionalTest {
             rsFormController.viewFieldRow(createdField.getData().getId(), new ExtendedModelMap()));
   }
 
+  @Test
+  public void viewFieldByIdRequiresReadPermissionOnParentForm() {
+    User owner = createInitAndLoginAnyUser();
+    RSForm privateForm = createAnyForm(owner);
+    TextFieldForm field =
+        rsFormController
+            .createTextField(new TextFieldDTO<>("Default", "Field"), privateForm.getId())
+            .getData();
+    Model model = new ExtendedModelMap();
+
+    ModelAndView result = rsFormController.viewFieldById(field.getId(), model);
+    assertEquals("workspace/editor/editform_fieldforms", result.getViewName());
+    assertEquals(field.getId(), ((TextFieldForm) model.asMap().get("fieldTemplate")).getId());
+
+    RSpaceTestUtils.logout();
+    createInitAndLoginAnyUser();
+    assertThrows(
+        AuthorizationException.class,
+        () -> rsFormController.viewFieldById(field.getId(), new ExtendedModelMap()));
+  }
+
+  @Test
+  public void sharingConfigurationRequiresSharePermission() {
+    User owner = createInitAndLoginAnyUser();
+    RSForm privateForm = createAnyForm(owner);
+    Model model = new ExtendedModelMap();
+
+    assertEquals(
+        "workspace/editor/formSharingConfig",
+        rsFormController.publishAndShare(model, owner::getUsername, privateForm.getId()));
+    assertNotNull(model.asMap().get("formSharingCommand"));
+
+    RSpaceTestUtils.logout();
+    User otherUser = createInitAndLoginAnyUser();
+    assertThrows(
+        AuthorizationException.class,
+        () ->
+            rsFormController.publishAndShare(
+                new ExtendedModelMap(), otherUser::getUsername, privateForm.getId()));
+  }
+
   // rspac-2427 fix
   @Test
   public void cannotViewUnauthorisedFormViaEdit() throws Exception {

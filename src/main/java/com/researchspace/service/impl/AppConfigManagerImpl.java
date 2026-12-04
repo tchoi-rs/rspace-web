@@ -72,6 +72,29 @@ public class AppConfigManagerImpl extends GenericManagerImpl<UserAppConfig, Long
       boolean trustedOrigin,
       User user,
       String expectedAppName) {
+    return saveAppConfigElementSetResult(
+            appConfigSetData, appConfigSetDataId, trustedOrigin, user, expectedAppName)
+        .config();
+  }
+
+  @Override
+  public AppConfigElementSet saveAppConfigElementSetAndReturnSavedSet(
+      Map<String, String> appConfigSetData,
+      Long appConfigSetDataId,
+      boolean trustedOrigin,
+      User user,
+      String expectedAppName) {
+    return saveAppConfigElementSetResult(
+            appConfigSetData, appConfigSetDataId, trustedOrigin, user, expectedAppName)
+        .savedSet();
+  }
+
+  private SavedAppConfigSet saveAppConfigElementSetResult(
+      Map<String, String> appConfigSetData,
+      Long appConfigSetDataId,
+      boolean trustedOrigin,
+      User user,
+      String expectedAppName) {
     Validate.isTrue(!appConfigSetData.isEmpty(), "appConfigSetData is empty!");
     String propName = appConfigSetData.keySet().iterator().next();
 
@@ -134,9 +157,12 @@ public class AppConfigManagerImpl extends GenericManagerImpl<UserAppConfig, Long
       Validate.isTrue(transientSet.propertiesMatch(saved), "properties do not match");
       saved.merge(transientSet);
       appCfgDao.saveAppConfigElement(saved);
+      set = saved;
     }
-    return appCfgDao.get(cfg.getId());
+    return new SavedAppConfigSet(appCfgDao.get(cfg.getId()), set);
   }
+
+  private record SavedAppConfigSet(UserAppConfig config, AppConfigElementSet savedSet) {}
 
   private void assertAppCanBeUpdatedByUntrustedOrigin(App app) {
     if ("app.orcid".equals(app.getName())) {

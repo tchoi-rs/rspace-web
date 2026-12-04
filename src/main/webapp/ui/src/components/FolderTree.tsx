@@ -154,7 +154,7 @@ const TreeItemContent = ({
           parentFolderId: folder.id,
         });
         const newFolder = folderDetailsAsTreeNode(newFolderDetails);
-        setFolders((prev) => [newFolder, ...prev]);
+        await loadFolders(0);
         onFolderCreated?.(newFolder, folder.id);
         setIsDialogOpen(false);
       } catch (_err) {
@@ -163,7 +163,7 @@ const TreeItemContent = ({
         setIsCreatingFolder(false);
       }
     },
-    [folder.id, createFolder, onFolderCreated],
+    [folder.id, createFolder, loadFolders, onFolderCreated],
   );
 
   const hasMorePages = folders.length < totalHits;

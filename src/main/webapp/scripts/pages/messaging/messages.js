@@ -96,7 +96,7 @@
     	
     	$('body').on('click', '.replyMsgLink', function (e){
     		e.preventDefault();
-    		if (_replyMessageTooLong()) {
+		if (_replyMessageTooLong($(this).closest('tr'))) {
     		    return;
     		}
 
@@ -132,7 +132,7 @@
     	// handles status update of request
     	$('body').on("click", '.updateReplyLink', function (event) {
     		event.preventDefault();
-            if (_replyMessageTooLong()) {
+            if (_replyMessageTooLong($(this).closest('tr'))) {
                 return;
             }
             var link$= $(this);
@@ -196,12 +196,7 @@
     			
     			$.get(createURL('/dashboard/ajax/allMessages'), function (html){
     				$('.messageList').html(html);
-    				$('.messageContent').each(function (index) {
-    					var currHTml = $(this).html();
-    	    			var unescapedMsg = RS.unescape(currHTml);
-    	    			$(this).html(unescapedMsg); 
-    				}); 
-    			})
+            });
     			// load up on dialog open
     		},
     		close: doPoll,// refresh count after possible modification. This is defined in notifications.js
@@ -225,8 +220,8 @@
 		    }).get();
     }
 
-    function _replyMessageTooLong() {
-        var messageLength = $('.replyMessageArea').val().length;
+    function _replyMessageTooLong($row) {
+        var messageLength = String($row.find('.replyMessageArea').val() || '').length;
         if (messageLength > 2000) {
             apprise(RS.msg("legacyjs.messaging.replyMessageTooLong", messageLength));
             return true;

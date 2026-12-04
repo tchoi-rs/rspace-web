@@ -38,6 +38,8 @@ import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import org.apache.commons.lang3.StringUtils;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -514,6 +516,40 @@ public class SamplesApiControllerMVCIT extends API_MVC_InventoryTestBase {
             createBuilderForPutWithJSONBody(apiKey, "/samples/" + sampleId, anyUser, sampleJson))
         .andExpect(status().is4xxClientError())
         .andReturn();
+  }
+
+  @Test
+  public void tagValuesRespectSearchColumnBoundaryWithoutCappingMetadata() throws Exception {
+    User user = createInitAndLoginAnyUser();
+    String apiKey = createNewApiKeyForUser(user);
+    ApiSampleWithFullSubSamples sample = createBasicSampleForUser(user);
+
+    putSampleExpectOK(user, apiKey, sample.getId(), tagValuesJson(161));
+    ApiSample persisted = sampleApiMgr.getApiSampleById(sample.getId(), user);
+    assertEquals(8000, persisted.getDBStringFromTagValues().length());
+
+    putSampleExpect400(user, apiKey, sample.getId(), tagValuesJson(162));
+    persisted = sampleApiMgr.getApiSampleById(sample.getId(), user);
+    assertEquals(8000, persisted.getDBStringFromTagValues().length());
+
+    putSampleExpect400(
+        user, apiKey, sample.getId(), "{\"tags\":[{\"value\":\"" + "x".repeat(201) + "\"}]}");
+
+    String longMetadata =
+        "{\"tags\":[{\"value\":\"valid\",\"uri\":\"https://example.com/"
+            + "x".repeat(8000)
+            + "\",\"ontologyName\":\"ontology\",\"ontologyVersion\":\"1\"}]}";
+    putSampleExpectOK(user, apiKey, sample.getId(), longMetadata);
+    persisted = sampleApiMgr.getApiSampleById(sample.getId(), user);
+    assertThat(persisted.getDBStringFromTags()).hasSizeGreaterThan(8000);
+    assertEquals("valid", persisted.getDBStringFromTagValues());
+  }
+
+  private String tagValuesJson(int finalTagLength) {
+    return Stream.concat(
+            Stream.generate(() -> "x".repeat(200)).limit(39), Stream.of("x".repeat(finalTagLength)))
+        .map(value -> "{\"value\":\"" + value + "\"}")
+        .collect(Collectors.joining(",", "{\"tags\":[", "]}"));
   }
 
   @Test

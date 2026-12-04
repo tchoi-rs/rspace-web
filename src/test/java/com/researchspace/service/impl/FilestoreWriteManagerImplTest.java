@@ -6,9 +6,12 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.researchspace.api.v1.model.ApiGalleryFilestoreOperationRequest;
+import com.researchspace.api.v1.model.ApiGalleryFilestoreTransferRequest;
 import com.researchspace.model.User;
 import com.researchspace.netfiles.DeletableTarget;
 import com.researchspace.netfiles.FilestoreAuditMetadata;
@@ -20,10 +23,12 @@ import com.researchspace.service.FilestoreOperationForbiddenException;
 import com.researchspace.service.MessageSourceUtils;
 import com.researchspace.service.NfsManager;
 import com.researchspace.testutils.GalleryFilestoreTestUtils;
+import java.io.IOException;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.Map;
+import java.util.Set;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mock;
@@ -60,7 +65,7 @@ class FilestoreWriteManagerImplTest {
 
     when(properties.getS3DeleteWindowMinutes()).thenReturn(60);
     when(user.getUsername()).thenReturn("alice");
-    when(nfsManager.getNfsFileStore(FS_ID))
+    when(nfsManager.getNfsFileStoreForUser(FS_ID, user))
         .thenReturn(GalleryFilestoreTestUtils.createS3FileSystemAndFileStore(FS_ID, "fs", user));
     when(nfsFactory.getNfsClient(any(), any(), any())).thenReturn((NfsClient) client);
   }
@@ -123,6 +128,48 @@ class FilestoreWriteManagerImplTest {
   }
 
   @Test
+  void bareFilestoreIds_requireTheRequestingUserToOwnTheHandle() throws IOException {
+    BindingResult uploadErrors = errors();
+    assertThrows(
+        BindException.class,
+        () ->
+            manager.uploadToFilestore(
+                42L,
+                new ApiGalleryFilestoreOperationRequest(Set.of(1L), null),
+                uploadErrors,
+                user));
+
+    BindingResult transferErrors = errors();
+    assertThrows(
+        BindException.class,
+        () ->
+            manager.transferBetweenFilestores(
+                42L,
+                new ApiGalleryFilestoreTransferRequest("source", 2L, "dest", false),
+                transferErrors,
+                user));
+
+    assertThrows(BindException.class, () -> manager.getAuditMetadata(42L, "file.txt", user));
+    assertThrows(
+        BindException.class,
+        () -> manager.createFolderInFilestore(42L, "parent", "folder", errors(), user));
+    assertThrows(
+        BindException.class,
+        () -> manager.moveWithinFilestore(42L, "source", "destination", errors(), user));
+    assertThrows(
+        BindException.class, () -> manager.deleteFromFilestore(42L, "file.txt", errors(), user));
+
+    verify(nfsManager, times(6)).getNfsFileStoreForUser(42L, user);
+    verify(nfsManager).getNfsFileStoreForUser(2L, user);
+    verify(nfsFactory, never()).getNfsClient(any(), any(), any());
+    verify(client, never()).getAuditMetadata(any());
+    verify(client, never()).createFolder(any(), any());
+    verify(client, never()).moveWithin(any(), any());
+    verify(client, never()).resolveDeletableTarget(any());
+    verify(client, never()).deleteByKey(any());
+  }
+
+  @Test
   void moveWithinFilestore_rootSource_rejectedWithoutTouchingClient() throws Exception {
     BindingResult errors = errors();
     BindException exception =
@@ -153,7 +200,7 @@ class FilestoreWriteManagerImplTest {
     // A double slash lists as an empty-named folder in S3.
     var filestore = GalleryFilestoreTestUtils.createS3FileSystemAndFileStore(FS_ID, "fs", user);
     filestore.setPath("bucket-prefix");
-    when(nfsManager.getNfsFileStore(FS_ID)).thenReturn(filestore);
+    when(nfsManager.getNfsFileStoreForUser(FS_ID, user)).thenReturn(filestore);
 
     String result = manager.createFolderInFilestore(FS_ID, "", "newfolder", errors(), user);
 

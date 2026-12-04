@@ -10,6 +10,12 @@ import NoValue from "../../components/NoValue";
 
 const TIME_FORMAT = "HH:mm";
 
+export function isValidTimeFieldValue(value: string | null): boolean {
+  if (!value) return true;
+  const parsed = parse(value, TIME_FORMAT, new Date());
+  return isValid(parsed) && format(parsed, TIME_FORMAT) === value;
+}
+
 export type TimeFieldArgs = {
   onChange: (event: { target: { value: string | null } }) => void;
   /*

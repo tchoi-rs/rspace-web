@@ -10,7 +10,9 @@ import com.researchspace.model.apps.AppConfigElementSet;
 import com.researchspace.model.dmps.DMPSource;
 import com.researchspace.model.dmps.DMPUser;
 import com.researchspace.model.dmps.DmpDto;
+import com.researchspace.model.dto.IntegrationInfo;
 import com.researchspace.service.DMPManager;
+import com.researchspace.service.IntegrationsHandler;
 import com.researchspace.service.MediaManager;
 import com.researchspace.service.UserConnectionManager;
 import com.researchspace.service.UserManager;
@@ -19,8 +21,10 @@ import com.researchspace.webapp.integrations.dsw.model.DSWProject;
 import com.researchspace.webapp.integrations.dsw.model.DSWProjects;
 import com.researchspace.webapp.integrations.dsw.model.DSWUser;
 import java.io.ByteArrayInputStream;
+import java.io.IOException;
 import java.io.InputStream;
 import java.net.MalformedURLException;
+import java.net.URI;
 import java.net.URISyntaxException;
 import java.util.Arrays;
 import java.util.Collections;
@@ -28,13 +32,9 @@ import java.util.List;
 import java.util.Optional;
 import java.util.stream.Collectors;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
-import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.web.client.HttpClientErrorException;
-import org.springframework.web.client.RestTemplate;
 import org.springframework.web.util.UriComponentsBuilder;
 
 @Slf4j
@@ -51,29 +51,28 @@ public class DSWClient {
   public static final int DSW_PROJECT_DESCRIPTION_LENGTH_MAX = 250;
   public static final String TRUNCATION_SUFFIX = "...";
 
-  private final RestTemplate restTemplate;
-  @Autowired private UserConnectionManager source;
-  @Autowired private UserManager userManager;
-  @Autowired private MediaManager mediaManager;
-  @Autowired private DMPManager dmpManager;
+  private final OutboundDestinationPolicy destinationPolicy;
+  private final UserConnectionManager source;
+  private final UserManager userManager;
+  private final IntegrationsHandler integrationsHandler;
+  private final MediaManager mediaManager;
+  private final DMPManager dmpManager;
 
-  private ObjectMapper mapper = new ObjectMapper();
+  private final ObjectMapper mapper = new ObjectMapper();
 
-  public DSWClient() {
-    this.restTemplate = new RestTemplate();
-  }
-
-  @Autowired
   public DSWClient(
       UserConnectionManager userConnectionManager,
       UserManager userManager,
+      IntegrationsHandler integrationsHandler,
       MediaManager mediaManager,
-      DMPManager dmpManager) {
+      DMPManager dmpManager,
+      OutboundDestinationPolicy destinationPolicy) {
     this.source = userConnectionManager;
     this.userManager = userManager;
+    this.integrationsHandler = integrationsHandler;
     this.mediaManager = mediaManager;
     this.dmpManager = dmpManager;
-    this.restTemplate = new RestTemplate();
+    this.destinationPolicy = destinationPolicy;
   }
 
   private HttpHeaders getHttpHeaders(String serverAlias, DSWConnectionConfig connCfg) {
@@ -102,57 +101,45 @@ public class DSWClient {
   }
 
   public JsonNode currentUser(String serverAlias, AppConfigElementSet cfg)
-      throws HttpClientErrorException, URISyntaxException, MalformedURLException {
+      throws HttpClientErrorException, URISyntaxException, MalformedURLException, IOException {
     DSWConnectionConfig connCfg = new DSWConnectionConfig(cfg);
-    return restTemplate
-        .exchange(
-            UriComponentsBuilder.fromUriString(
-                    connCfg.getRepositoryURL().get() + DSW_PATH_API + "users/current")
-                .build()
-                .toUri(),
-            HttpMethod.GET,
-            new HttpEntity<>(getHttpHeaders(serverAlias, connCfg)),
-            JsonNode.class)
-        .getBody();
+    return getJson(
+        connCfg.getRepositoryURL().get() + DSW_PATH_API + "users/current",
+        getHttpHeaders(serverAlias, connCfg));
   }
 
   public DSWProjects getProjectsForCurrentUser(String serverAlias, AppConfigElementSet cfg)
       throws HttpClientErrorException,
           URISyntaxException,
           MalformedURLException,
+          IOException,
           DSWProjectRetrievalException {
     DSWConnectionConfig connCfg = new DSWConnectionConfig(cfg);
 
     JsonNode currentUser = currentUser(serverAlias, cfg);
     DSWUser dswUser = null;
     try {
-      dswUser = mapper.readValue(currentUser.toString(), DSWUser.class);
+      dswUser = mapper.treeToValue(currentUser, DSWUser.class);
     } catch (Exception e) {
       log.warn("Error reading current user details", e);
       throw new DSWProjectRetrievalException("Error retrieving DSW user details");
     }
 
-    DSWProjects projects =
-        restTemplate
-            .exchange(
-                UriComponentsBuilder.fromUriString(
-                        connCfg.getRepositoryURL().get()
-                            + DSW_PATH_API
-                            + "projects?userUuids="
-                            + dswUser.getUuid())
-                    .build()
-                    .toUri(),
-                HttpMethod.GET,
-                new HttpEntity<>(getHttpHeaders(serverAlias, connCfg)),
-                DSWProjects.class)
-            .getBody();
-    return projects;
+    JsonNode projects =
+        getJson(
+            connCfg.getRepositoryURL().get()
+                + DSW_PATH_API
+                + "projects?userUuids="
+                + dswUser.getUuid(),
+            getHttpHeaders(serverAlias, connCfg));
+    return mapper.treeToValue(projects, DSWProjects.class);
   }
 
   public JsonNode getProjectsForCurrentUserJson(String serverAlias, AppConfigElementSet cfg)
       throws HttpClientErrorException,
           URISyntaxException,
           MalformedURLException,
+          IOException,
           DSWProjectRetrievalException {
     DSWProjects projects = getProjectsForCurrentUser(serverAlias, cfg);
     return mapper.valueToTree(projects.getProjects());
@@ -162,6 +149,7 @@ public class DSWClient {
       throws HttpClientErrorException,
           URISyntaxException,
           MalformedURLException,
+          IOException,
           DSWProjectRetrievalException {
 
     // The description metadata does not come with the questionnaire, only
@@ -180,20 +168,13 @@ public class DSWClient {
     DSWConnectionConfig connCfg = new DSWConnectionConfig(cfg);
 
     JsonNode plan =
-        restTemplate
-            .exchange(
-                UriComponentsBuilder.fromUriString(
-                        connCfg.getRepositoryURL().get()
-                            + DSW_PATH_API
-                            + "projects/"
-                            + planUuid
-                            + "/questionnaire")
-                    .build()
-                    .toUri(),
-                HttpMethod.GET,
-                new HttpEntity<>(getHttpHeaders(serverAlias, connCfg)),
-                JsonNode.class)
-            .getBody();
+        getJson(
+            connCfg.getRepositoryURL().get()
+                + DSW_PATH_API
+                + "projects/"
+                + planUuid
+                + "/questionnaire",
+            getHttpHeaders(serverAlias, connCfg));
 
     String json = plan.toString();
     InputStream is = new ByteArrayInputStream(json.getBytes());
@@ -240,6 +221,17 @@ public class DSWClient {
           "Error attempting to save project with UUID " + planUuid, e);
     }
     return plan;
+  }
+
+  private JsonNode getJson(String url, HttpHeaders headers) throws URISyntaxException, IOException {
+    User user = userManager.getAuthenticatedUserInSession();
+    IntegrationInfo integration = integrationsHandler.getIntegration(user, DSW_APP_NAME);
+    if (integration == null || !integration.isAvailable() || !integration.isEnabled()) {
+      throw new IllegalStateException("DSW integration is not available or enabled");
+    }
+    URI uri = UriComponentsBuilder.fromUriString(url).build().toUri();
+    byte[] body = destinationPolicy.get(uri, headers).getBody();
+    return body == null || body.length == 0 ? null : mapper.readTree(body);
   }
 
   // Truncates a string that is past a maximum length and adds a suffix

@@ -1,6 +1,8 @@
 package com.researchspace.webapp.controller;
 
 import static com.researchspace.core.testutil.CoreTestUtils.getRandomName;
+import static com.researchspace.core.util.RequestUtil.AJAX_REQUEST_HEADER_NAME;
+import static com.researchspace.core.util.RequestUtil.AJAX_REQUEST_TYPE;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -11,6 +13,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.researchspace.Constants;
 import com.researchspace.model.Group;
 import com.researchspace.model.User;
+import com.researchspace.model.record.ACLPropagationPolicy;
 import com.researchspace.model.record.BaseRecord;
 import com.researchspace.model.record.Folder;
 import com.researchspace.model.record.Notebook;
@@ -247,6 +250,51 @@ public class FileTreeControllerMVCIT extends MVCTestBase {
     List<BaseRecord> resUser = getListFromModel(viewUser, "results", BaseRecord.class);
     assertThat(resUser).hasSize(1);
     assertEquals(sharedForEdit.getId(), resUser.get(0).getId());
+  }
+
+  @Test
+  public void directoryListingRejectsUnreadableParentFolder() throws Exception {
+    User owner = createAndSaveUser(getRandomName(10));
+    Folder ownerRoot = initUser(owner, true);
+    User other = createAndSaveUser(getRandomName(10));
+    initUser(other, true);
+    logoutAndLoginAs(other);
+
+    mockMvc
+        .perform(
+            post("/fileTree/ajax/directoriesInModel")
+                .param("dir", ownerRoot.getId().toString())
+                .header(AJAX_REQUEST_HEADER_NAME, AJAX_REQUEST_TYPE)
+                .principal(new MockPrincipal(other)))
+        .andExpect(status().isNotFound());
+  }
+
+  @Test
+  public void directoryListingFiltersUnreadableChildrenFromReadableParent() throws Exception {
+    User pi = createAndSaveUser(getRandomName(10), Constants.PI_ROLE);
+    Folder piRoot = initUser(pi, true);
+    User member = createAndSaveUser(getRandomName(10));
+    initUser(member, true);
+    Group group = createGroupForUsersWithDefaultPi(pi, member);
+    Folder privateFolder = createSubFolder(piRoot, "private folder", pi);
+
+    folderMgr.addChild(
+        group.getCommunalGroupFolderId(), privateFolder, pi, ACLPropagationPolicy.NULL_POLICY);
+    permissionUtils.refreshCache();
+    logoutAndLoginAs(member);
+
+    ModelAndView view =
+        mockMvc
+            .perform(
+                post("/fileTree/ajax/directoriesInModel")
+                    .param("dir", group.getCommunalGroupFolderId().toString())
+                    .principal(new MockPrincipal(member)))
+            .andExpect(status().isOk())
+            .andReturn()
+            .getModelAndView();
+
+    List<BaseRecord> results = getListFromModel(view, "results", BaseRecord.class);
+    assertThat(results).extracting(BaseRecord::getId).doesNotContain(privateFolder.getId());
   }
 
   private <T> List<T> getListFromModel(ModelAndView model, String property, Class<T> clazz) {

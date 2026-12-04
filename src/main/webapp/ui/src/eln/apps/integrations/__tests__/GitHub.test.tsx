@@ -104,6 +104,7 @@ describe("GitHub", () => {
                     available: true,
                     enabled: false,
                     name: "GITHUB",
+                    savedOptionsId: "1",
                     options: { "1": { GITHUB_REPOSITORY_FULL_NAME: "owner/repo" } },
                   },
                 }
@@ -270,6 +271,7 @@ describe("GitHub", () => {
           available: true,
           enabled: false,
           name: "GITHUB",
+          savedOptionsId: "1",
           options: {
             "1": {
               GITHUB_REPOSITORY_FULL_NAME: "a repo",
@@ -355,6 +357,7 @@ describe("GitHub", () => {
           available: true,
           enabled: false,
           name: "GITHUB",
+          savedOptionsId: "1",
           options: {
             "1": {
               GITHUB_REPOSITORY_FULL_NAME: "a repo",
@@ -409,6 +412,7 @@ describe("GitHub", () => {
           available: true,
           enabled: true,
           name: "GITHUB",
+          savedOptionsId: "1",
           options: {},
         },
       });
@@ -489,6 +493,7 @@ describe("GitHub", () => {
           available: true,
           enabled: false,
           name: "GITHUB",
+          savedOptionsId: "1",
           options: { "1": { GITHUB_REPOSITORY_FULL_NAME: "a repo" } },
         },
       });

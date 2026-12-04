@@ -234,6 +234,7 @@ public class FileTreeController extends BaseController {
     }
 
     Long targetFolderId = getFolderIdFromDir(dir);
+    folderManager.getFolder(targetFolderId, user);
     RecordTypeFilter moveDialogFilter =
         showNotebooks || showNotebooksForShare
             ? RecordTypeFilter.MOVE_DIALOGFILTER_PLUS_NOTEBOOKS
@@ -242,6 +243,7 @@ public class FileTreeController extends BaseController {
         recordManager
             .listFolderRecords(targetFolderId, DEFAULT_TREE_PAGINATION, moveDialogFilter)
             .getResults();
+    results.removeIf(record -> !permissionUtils.isPermitted(record, PermissionType.READ, user));
     if (showNotebooksForShare) {
       filterOutNotebooksForShare(results, user);
     }

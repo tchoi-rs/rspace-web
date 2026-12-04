@@ -50,7 +50,7 @@ Reusable tag for incorporating a notifications section into a page.
 							<div class="msgContent" >
 								<c:choose>
 									<c:when test="${not empty notification.notificationMessage}">
-						  ${notification.notificationMessage}
+						  <c:out value="${notification.notificationMessage}" />
 						</c:when>
 									<c:otherwise>
 							 <spring:message code="${rst:notificationTypeMessageKey(notification.notificationType)}" var="notificationTypeLabel"/>
@@ -79,7 +79,7 @@ Reusable tag for incorporating a notifications section into a page.
 						  
 								<c:if test="${not empty notification.message}">
 							 <spring:message code="notifications.withMessage"/> <br />
-							     ${notification.message}
+							     <c:out value="${notification.message}" />
 							</c:if>
 							</div>
 							</div>

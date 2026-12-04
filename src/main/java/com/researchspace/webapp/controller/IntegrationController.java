@@ -34,6 +34,8 @@ import com.researchspace.model.field.ErrorList;
 import com.researchspace.model.preference.Preference;
 import com.researchspace.service.impl.IntegrationsHandlerImpl;
 import com.researchspace.session.SessionAttributeUtils;
+import com.researchspace.webapp.integrations.dsw.DSWClient;
+import com.researchspace.webapp.integrations.dsw.OutboundDestinationPolicy;
 import jakarta.servlet.http.HttpSession;
 import java.security.Principal;
 import java.util.ArrayList;
@@ -43,6 +45,7 @@ import java.util.Locale;
 import java.util.Map;
 import org.apache.commons.collections.MapUtils;
 import org.apache.commons.validator.routines.UrlValidator;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -58,6 +61,8 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping("/integration/")
 public class IntegrationController extends BaseController {
+
+  @Autowired private OutboundDestinationPolicy dswDestinationPolicy;
 
   /**
    * Gets {@link IntegrationInfo} for the specified integration type.
@@ -220,9 +225,33 @@ public class IntegrationController extends BaseController {
       return new AjaxReturnObject<>(
           null, ErrorList.of(getText("apps.egnyte.errors.invalidDomainUrl")));
     }
+    if (DSW_APP_NAME.equals(upperCase(appName, Locale.ROOT))) {
+      try {
+        dswDestinationPolicy.validate(options.get(DSWClient.DSW_URL));
+      } catch (IllegalArgumentException e) {
+        return new AjaxReturnObject<>(null, ErrorList.of(getText("apps.dsw.errors.serverUrl")));
+      }
+    }
     User subject = userManager.getAuthenticatedUserInSession();
-    integrationsHandler.saveAppOptions(optionsId, options, appName, false, subject);
-    return getIntegrationInfo(appName);
+    Long savedOptionsId =
+        integrationsHandler.saveAppOptions(optionsId, options, appName, false, subject);
+    return getIntegrationInfo(appName)
+        .mapData(info -> integrationInfoForSaveResponse(info, savedOptionsId));
+  }
+
+  private IntegrationInfo integrationInfoForSaveResponse(
+      IntegrationInfo cachedInfo, Long savedOptionsId) {
+    IntegrationInfo response = new IntegrationInfo();
+    response.setName(cachedInfo.getName());
+    response.setDisplayName(cachedInfo.getDisplayName());
+    response.setAvailable(cachedInfo.isAvailable());
+    response.setEnabled(cachedInfo.isEnabled());
+    response.setOauthConnected(cachedInfo.isOauthConnected());
+    response.setOptions(cachedInfo.getOptions());
+    if (savedOptionsId != null) {
+      response.setSavedOptionsId(savedOptionsId.toString());
+    }
+    return response;
   }
 
   @PostMapping("/deleteAppOptions")

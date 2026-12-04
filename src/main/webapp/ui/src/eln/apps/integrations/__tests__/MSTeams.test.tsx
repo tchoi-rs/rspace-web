@@ -48,6 +48,7 @@ describe("MSTeams", () => {
           available: true,
           enabled: false,
           name: "MSTEAMS",
+          savedOptionsId: "1",
           options: {},
         },
       });
@@ -92,6 +93,7 @@ describe("MSTeams", () => {
           available: true,
           enabled: false,
           name: "MSTEAMS",
+          savedOptionsId: "1",
           options: {
             "1": {
               MSTEAMS_CHANNEL_LABEL: "new name",

@@ -603,16 +603,16 @@ export default class ContainerModel
       await super.fetchAdditionalInfo(silent, queryParameters);
     }
     this.setLoading(true);
-
-    if (this.cType === "IMAGE") {
-      runInAction(() => {
-        this.locationsImage = null;
-      });
-      await this.fetchImage("locationsImage");
+    try {
+      if (this.cType === "IMAGE") {
+        runInAction(() => {
+          this.locationsImage = null;
+        });
+        await this.fetchImage("locationsImage");
+      }
+    } finally {
+      this.setLoading(false);
     }
-
-    this.setLoading(false);
-    return;
   }
 
   findLocation(col: number, row: number): Location | undefined {

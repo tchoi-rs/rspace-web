@@ -83,7 +83,6 @@ function initCommentDialog() {
           apprise(RS.msg("legacyjs.workspace.coreEditor.cancelCommentConfirm"), { confirm: true, textOk: RS.msg("legacyjs.workspace.coreEditor.cancelCommentConfirmYes"), textCancel: RS.msg("legacyjs.workspace.coreEditor.cancelCommentConfirmNo") }, function () { $("#comment-editor").dialog('close'); });
         },
         [RS.msg("legacyjs.workspace.coreEditor.saveButton")]: function () {
-          $.ajaxSetup({ async: false });
           var commentId = $(this).data('id');
           var fieldId = $(this).data('fieldId');
           var comment = $('#commentText').val();
@@ -94,20 +93,23 @@ function initCommentDialog() {
           };
           var closeDialog = false;
           //Add a new comment content
-          var jqxhr = $.post(createURL('/workspace/editor/structuredDocument/addComment'), data,
-            function (data) {
-              if (data.data !== null) {
-                closeDialog = true;
-              } else {
-                apprise(RS.msg("legacyjs.workspace.coreEditor.errorsPrefix", getValidationErrorString(data.errorMsg)));
-              }
-            });
+          var jqxhr = $.ajax({
+            url: createURL('/workspace/editor/structuredDocument/addComment'),
+            method: 'POST',
+            data: data,
+            async: false
+          }).done(function (data) {
+            if (data.data !== null) {
+              closeDialog = true;
+            } else {
+              apprise(RS.msg("legacyjs.workspace.coreEditor.errorsPrefix", getValidationErrorString(data.errorMsg)));
+            }
+          });
           jqxhr.fail(function () {
             RS.ajaxFailed(RS.msg("legacyjs.workspace.coreEditor.ajaxSavingComment"), false, jqxhr);
           });
 
           if (closeDialog) {
-            $.ajaxSetup({ async: true });
             $(this).dialog('close');
           }
         }
@@ -437,7 +439,9 @@ function updateInternalLinks($internalLinks) {
     if (href && !href.startsWith('/')) {
       if (href.indexOf('/globalId/') > 0) {
         var externalServerUrl = href.substring(0, href.indexOf('/globalId/'));
-        $thisLink.append(" <span style=\"color: red\">" + RS.msg("legacyjs.workspace.coreEditor.linkAtServer", externalServerUrl) + "</span>");
+        var $serverLabel = $('<span>').css('color', 'red');
+        $serverLabel.text(RS.msg("legacyjs.workspace.coreEditor.linkAtServer", externalServerUrl));
+        $thisLink.append(document.createTextNode(" ")).append($serverLabel);
       }
     }
     // add info button

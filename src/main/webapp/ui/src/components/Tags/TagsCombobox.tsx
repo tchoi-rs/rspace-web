@@ -160,7 +160,7 @@ function TagRow({
         padding: "8px",
         cursor: "default",
         border: index === keyboardFocusIndex ? `2px solid ${theme.palette.primary.main}` : "none",
-        backgroundColor: index === keyboardFocusIndex ? theme.palette.hover.iconButton : "default",
+        backgroundColor: index === keyboardFocusIndex ? theme.palette.action.hover : "default",
         borderRadius: "4px",
         // `style` positions the row within the virtualised list (absolute, with
         // top/left/height/width). Keep it after the static styles so it wins.
@@ -393,8 +393,10 @@ function TagsComboboxContent<
   const [error, setError] = useState(false);
   const [keyboardFocusIndex, setKeyboardFocusIndex] = useState<number | null>(null);
   const listRef = useRef<ListImperativeAPI | null>(null);
+  const requestGeneration = useRef(0);
+  const activeRequest = useRef<AbortController | null>(null);
 
-  const loadPage = ({
+  const loadPage = async ({
     pos,
     tagFilter,
   }: {
@@ -403,38 +405,60 @@ function TagsComboboxContent<
   }): Promise<{
     tags: Array<InternalTag>;
     lastPage: boolean;
-  }> => {
+    generation: number;
+  } | null> => {
+    const generation = requestGeneration.current + 1;
+    requestGeneration.current = generation;
+    activeRequest.current?.abort();
+    const controller = new AbortController();
+    activeRequest.current = controller;
     setIsNextPageLoading(true);
     setError(false);
-    return fetch(`/workspace/editor/structuredDocument/userTagsAndOntologies?pos=${pos}&tagFilter=${tagFilter}`)
-      .then((response) => response.json())
-      .then(({ data }: { data: Array<string> }) => {
-        const alreadySelectedTagValues = value.map((v) => v.value);
-        return {
-          lastPage: data.includes(SMALL_DATASET_SIGNAL) || data.includes(FINAL_DATA_SIGNAL),
-          tags: parseEncodedTags(data).map(
-            (tag: Tag): InternalTag => ({
-              ...tag,
-              selected: alreadySelectedTagValues.has(tag.value),
-            }),
-          ),
-        };
-      })
-      .catch(() => {
-        setError(true);
-        return {
-          tags: [] as Array<InternalTag>,
-          lastPage: true,
-        };
-      })
-      .finally(() => {
-        setIsNextPageLoading(false);
+    const query = new URLSearchParams({ pos: String(pos), tagFilter });
+    try {
+      const response = await fetch(`/workspace/editor/structuredDocument/userTagsAndOntologies?${query}`, {
+        signal: controller.signal,
       });
+      const { data } = (await response.json()) as { data: Array<string> };
+      if (generation !== requestGeneration.current) return null;
+      const alreadySelectedTagValues = value.map((v) => v.value);
+      return {
+        generation,
+        lastPage: data.includes(SMALL_DATASET_SIGNAL) || data.includes(FINAL_DATA_SIGNAL),
+        tags: parseEncodedTags(data).map(
+          (tag: Tag): InternalTag => ({
+            ...tag,
+            selected: alreadySelectedTagValues.has(tag.value),
+          }),
+        ),
+      };
+    } catch (requestError) {
+      if (generation !== requestGeneration.current) return null;
+      if (!(requestError instanceof DOMException && requestError.name === "AbortError")) {
+        setError(true);
+      }
+      return { generation, tags: [], lastPage: true };
+    } finally {
+      if (generation === requestGeneration.current) {
+        setIsNextPageLoading(false);
+        if (activeRequest.current === controller) activeRequest.current = null;
+      }
+    }
+  };
+
+  const invalidateActiveRequest = () => {
+    requestGeneration.current += 1;
+    activeRequest.current?.abort();
+    activeRequest.current = null;
+    setIsNextPageLoading(false);
+    setError(false);
   };
 
   const loadNextPage = () => {
     if (reachedEnd) return;
-    void loadPage({ pos: page, tagFilter: filter }).then(({ lastPage, tags: newPageOfTags }) => {
+    void loadPage({ pos: page, tagFilter: filter }).then((result) => {
+      if (!result || result.generation !== requestGeneration.current) return;
+      const { lastPage, tags: newPageOfTags } = result;
       setReachedEnd(lastPage);
       // Page 0 starts a new listing (a new filter resets `page`), so replace rather than append.
       setTags(page === 0 ? newPageOfTags : [...tags, ...newPageOfTags]);
@@ -492,6 +516,7 @@ function TagsComboboxContent<
       setPage(0);
       setReachedEnd(false);
       if (reason === "input") {
+        invalidateActiveRequest();
         setFilter(newInputValue);
       }
     },
@@ -577,7 +602,9 @@ function TagsComboboxContent<
    * debounce fires, an earlier request may already have advanced them.
    */
   const loadFirstPage = useEffectEvent((tagFilter: string) => {
-    void loadPage({ pos: 0, tagFilter }).then(({ lastPage, tags: newPageOfTags }) => {
+    void loadPage({ pos: 0, tagFilter }).then((result) => {
+      if (!result || result.generation !== requestGeneration.current) return;
+      const { lastPage, tags: newPageOfTags } = result;
       setTags(newPageOfTags);
       setPage(1);
       setReachedEnd(lastPage);
@@ -585,6 +612,13 @@ function TagsComboboxContent<
   });
   const debouncedLoadFirstPage = useMemo(() => debounce((tagFilter: string) => loadFirstPage(tagFilter), 300), []);
   useEffect(() => () => debouncedLoadFirstPage.cancel(), [debouncedLoadFirstPage]);
+  useEffect(
+    () => () => {
+      requestGeneration.current += 1;
+      activeRequest.current?.abort();
+    },
+    [],
+  );
 
   useEffect(() => {
     debouncedLoadFirstPage(filter);
@@ -610,6 +644,12 @@ function TagsComboboxContent<
   }, [anchorEl]);
 
   const textFieldId = useId();
+  const findAllowedOption = (start: number, direction: -1 | 1): number | null => {
+    for (let index = start + direction; index >= 0 && index < sortedOptions.length; index += direction) {
+      if (isAllowed(checkInternalTag(sortedOptions[index], { enforceOntologies }))) return index;
+    }
+    return null;
+  };
   return (
     <>
       <div
@@ -632,6 +672,7 @@ function TagsComboboxContent<
              * immediately start a new filter.
              */
             if (filter !== "") {
+              invalidateActiveRequest();
               setFilter("");
               setPage(0);
               setReachedEnd(false);
@@ -639,7 +680,7 @@ function TagsComboboxContent<
           }}
           onKeyDown={({ key }) => {
             if (key === "Enter") {
-              if (keyboardFocusIndex !== null) {
+              if (keyboardFocusIndex !== null && keyboardFocusIndex >= 0 && keyboardFocusIndex < sortedOptions.length) {
                 const chosenTag = sortedOptions[keyboardFocusIndex];
                 if (enforceOntologies) {
                   lift3(
@@ -694,27 +735,8 @@ function TagsComboboxContent<
 
             // focus next allowed tag; do nothing if there are no more
             if (key === "ArrowDown") {
-              let newIndex = keyboardFocusIndex ?? -1;
-              do {
-                newIndex++;
-                if (
-                  newIndex === tags.length - 1 &&
-                  !isAllowed(
-                    checkInternalTag(sortedOptions[newIndex], {
-                      enforceOntologies,
-                    }),
-                  )
-                ) {
-                  newIndex = keyboardFocusIndex ?? 0;
-                  break;
-                }
-              } while (
-                !isAllowed(
-                  checkInternalTag(sortedOptions[newIndex], {
-                    enforceOntologies,
-                  }),
-                )
-              );
+              const newIndex = findAllowedOption(keyboardFocusIndex ?? -1, 1);
+              if (newIndex === null) return;
               setKeyboardFocusIndex(newIndex);
               listRef.current?.scrollToRow({ index: newIndex });
               return;
@@ -722,27 +744,8 @@ function TagsComboboxContent<
 
             // focus previous allowed tag; do nothing if on first allowed
             if (key === "ArrowUp") {
-              let newIndex = keyboardFocusIndex ?? tags.length;
-              do {
-                newIndex--;
-                if (
-                  newIndex === 0 &&
-                  !isAllowed(
-                    checkInternalTag(sortedOptions[newIndex], {
-                      enforceOntologies,
-                    }),
-                  )
-                ) {
-                  newIndex = keyboardFocusIndex ?? 0;
-                  break;
-                }
-              } while (
-                !isAllowed(
-                  checkInternalTag(sortedOptions[newIndex], {
-                    enforceOntologies,
-                  }),
-                )
-              );
+              const newIndex = findAllowedOption(keyboardFocusIndex ?? sortedOptions.length, -1);
+              if (newIndex === null) return;
               setKeyboardFocusIndex(newIndex);
               listRef.current?.scrollToRow({ index: newIndex });
               return;

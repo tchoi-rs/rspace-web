@@ -6,6 +6,7 @@ import i18n from "@/modules/common/i18n";
 import TransRichText from "@/modules/common/i18n/TransRichText";
 import ApiService from "../../common/InvApiService";
 import { decodeTagString, encodeTagString } from "../../components/Tags/ParseEncodedTagStrings";
+import { MAX_LENGTH as MAX_TAG_LENGTH, MAX_TOTAL_LENGTH } from "../../components/Tags/TagValidation";
 import { allAreValid, IsInvalid, IsValid, type ValidationResult } from "../../components/ValidatingSubmitButton";
 import type { SortProperty } from "../../Inventory/components/Tables/SortableProperty";
 import { getErrorMessage } from "../../util/error";
@@ -619,7 +620,11 @@ export default class InventoryBaseRecord
     const validateTags = () => {
       if (!this.isFieldEditable("tags")) return IsValid();
       if (typeof this.tags === "undefined" || this.tags === null) return IsValid();
-      if (this.tags.join(",").length > 255) return IsInvalid(i18n.t("inventory:baseRecord.validation.tooManyTags"));
+      if (
+        this.tags.some(({ value }) => value.length > MAX_TAG_LENGTH) ||
+        this.tags.map(({ value }) => value).join(",").length > MAX_TOTAL_LENGTH
+      )
+        return IsInvalid(i18n.t("inventory:baseRecord.validation.tooManyTags"));
       return IsValid();
     };
 
@@ -662,7 +667,6 @@ export default class InventoryBaseRecord
   async expiryCheck() {
     const warningTime = 60000;
     const runningOut = Date.now() >= this.lockExpiry.getTime() - warningTime;
-    const editLockExpired = Date.now() >= this.lockExpiry.getTime();
     const dialogOpen = getRootStore().uiStore.confirmationDialogProps !== null;
     if (runningOut && !dialogOpen) {
       if (
@@ -701,7 +705,7 @@ export default class InventoryBaseRecord
       }
     }
 
-    if (editLockExpired) {
+    if (this.editing && Date.now() >= this.lockExpiry.getTime()) {
       runInAction(() => {
         this.lockExpired = true;
       });
@@ -720,7 +724,10 @@ export default class InventoryBaseRecord
 
   handleLockExpiry(remainingSeconds: number) {
     if (remainingSeconds) {
-      this.lockExpiry = new Date(this.lastEditInput.getTime() + remainingSeconds * 1000);
+      runInAction(() => {
+        this.lockExpired = false;
+        this.lockExpiry = new Date(this.lastEditInput.getTime() + remainingSeconds * 1000);
+      });
       void this.expiryCheck();
       this.expiryCheckInterval = setInterval(() => void this.expiryCheck(), 5000);
     } else {
@@ -1104,7 +1111,7 @@ export default class InventoryBaseRecord
             )
               .mapError(() => new Error("Could not parse any validation errors"))
               .elseThrow(),
-            retryFunction: () => this.update().then(() => {}),
+            retryFunction: () => this.create().then(() => {}),
           });
           getRootStore().uiStore.addAlert(newAlert);
           getRootStore().searchStore.activeResult?.addScopedToast(newAlert);

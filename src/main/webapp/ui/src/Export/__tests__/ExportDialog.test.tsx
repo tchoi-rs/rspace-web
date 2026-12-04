@@ -327,6 +327,43 @@ describe("ExportDialog", () => {
         200,
         "Your export generation request has been submitted to the server. RSpace will notify you when the export is ready.",
       );
+    test("a failed submission leaves the completed wizard open for retry", async () => {
+      const successMessage =
+        "Your export generation request has been submitted to the server. RSpace will notify you when the export is ready.";
+      let attempts = 0;
+      mockAxios
+        .onPost("/export/ajax/exportArchive")
+        .reply(() => (++attempts === 1 ? [500, "Temporary export failure"] : [200, successMessage]));
+      const user = userEvent.setup();
+      const { setProps } = renderExportDialog({ allowFileStores: true });
+      act(() => {
+        setProps({
+          open: true,
+          selection: {
+            type: "selection",
+            exportTypes: ["NORMAL"],
+            exportNames: ["foo"],
+            exportIds: ["1"],
+          },
+        });
+      });
+      await user.click(
+        screen.getByRole("radio", {
+          name: (name) => name.startsWith("workspace:export.format.chooser.formats.xmlHeading"),
+        }),
+      );
+      await user.click(screen.getByRole("button", { name: "common:actions.next" }));
+
+      const exportButton = await screen.findByRole("button", { name: "common:actions.export" });
+      await user.click(exportButton);
+
+      expect(await screen.findByText("Temporary export failure")).toBeVisible();
+      expect(exportButton).toBeVisible();
+      expect(exportButton).toBeEnabled();
+
+      await user.click(exportButton);
+      expect(await screen.findByText(successMessage)).toBeVisible();
+    });
     test("allVersions is set by the version switch.", async () => {
       const user = userEvent.setup();
       await fc.assert(

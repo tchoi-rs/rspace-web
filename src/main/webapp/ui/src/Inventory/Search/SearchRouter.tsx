@@ -23,7 +23,7 @@ type SearchRouterArgs = {
   paramsOverride?: CoreFetcherArgs;
 };
 
-const SearchRouter = observer(({ paramsOverride }: SearchRouterArgs) => {
+export const SearchRouter = observer(({ paramsOverride }: SearchRouterArgs) => {
   const { t } = useTranslation("inventory");
   const { searchStore, uiStore } = useStores();
   const { search } = searchStore;
@@ -31,10 +31,17 @@ const SearchRouter = observer(({ paramsOverride }: SearchRouterArgs) => {
   const { useNavigate, useLocation } = useContext(NavigateContext);
   const navigate = useNavigate();
   const location: UseLocation = useLocation();
+  const canonicalLocationSearch = paramsOverride
+    ? ""
+    : (() => {
+        const query = new URLSearchParams(location.search);
+        query.sort();
+        return query.toString();
+      })();
 
   useEffect(() => {
     void (async () => {
-      const params = paramsOverride ?? parseCoreFetcherArgsFromUrl(new URLSearchParams(location.search));
+      const params = paramsOverride ?? parseCoreFetcherArgsFromUrl(new URLSearchParams(canonicalLocationSearch));
 
       try {
         await search.setupAndPerformInitialSearch(params);
@@ -48,6 +55,7 @@ const SearchRouter = observer(({ paramsOverride }: SearchRouterArgs) => {
             isInfinite: true,
           }),
         );
+        return;
       }
 
       if (paramsOverride?.permalink) {
@@ -58,16 +66,24 @@ const SearchRouter = observer(({ paramsOverride }: SearchRouterArgs) => {
           if (e instanceof UserCancelledAction) return;
           throw e;
         }
+      } else if (!search.activeResult && search.filteredResults.length && !uiStore.isVerySmall && !uiStore.isSmall) {
+        try {
+          await search.setActiveResult();
+          uiStore.setVisiblePanel("right");
+        } catch (e) {
+          if (e instanceof UserCancelledAction) return;
+          throw e;
+        }
       }
     })();
-  }, [paramsOverride]);
+  }, [canonicalLocationSearch, paramsOverride, search, t, uiStore]);
 
   useEffect(() => {
     search.overrideSearchOnFilter = (args: CoreFetcherArgs) => {
       // when the main search's parameters change, the URL should be updated
       navigate(`/inventory/search?${search.fetcher.generateQuery(args).toString()}`);
     };
-  }, [search]);
+  }, [navigate, search]);
 
   const sidebarId = React.useId();
 

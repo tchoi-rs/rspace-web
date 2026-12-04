@@ -53,7 +53,8 @@
         "credentials": "Cannot access the server using the supplied API key",
         "project": "Error retrieving DSW project",
         "projects": "Error getting DSW projects",
-        "serverUrl": "Cannot access the specified server URL"
+        "serverUrl": "Cannot access the specified server URL",
+        "unavailable": "The DSW integration is not available or enabled."
       }
     },
     "dialogTitles": {

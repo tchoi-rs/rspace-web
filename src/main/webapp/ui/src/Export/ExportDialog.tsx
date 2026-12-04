@@ -177,10 +177,11 @@ function ExportDialog({ open, onClose, exportSelection, allowFileStores }: Expor
     if (!(await activePane.validator.isValid())) return;
 
     if (!activePane.next) {
-      submitExport();
-      startTransition(() => {
-        handleClose();
-      });
+      if (await submitExport()) {
+        startTransition(() => {
+          handleClose();
+        });
+      }
     } else {
       startTransition(() => {
         // biome-ignore lint/style/noNonNullAssertion: initial biome migration
@@ -203,7 +204,7 @@ function ExportDialog({ open, onClose, exportSelection, allowFileStores }: Expor
     };
   };
 
-  const submitExport = () => {
+  const submitExport = async (): Promise<boolean> => {
     const archiveType = state.exportConfig.archiveType;
     runInAction(() => {
       state.loading = true;
@@ -211,34 +212,33 @@ function ExportDialog({ open, onClose, exportSelection, allowFileStores }: Expor
 
     const url = isArchiveExport(archiveType) ? "/export/ajax/exportArchive" : "/export/ajax/export";
     const data = prepareExportData();
-    axios
-      .post<string>(url, data)
-      .then((response) => {
-        setState(
-          observable({
-            ...DEFAULT_STATE,
-          }),
-        );
-        addAlert(
-          mkAlert({
-            variant: "success",
-            message: response.data,
-          }),
-        );
-        trackEvent("user:export:submitted");
-      })
-      .catch((error) => {
-        console.log(error);
-        addAlert(
-          mkAlert({
-            variant: "error",
-            message:
-              isAxiosError(error) && typeof error.response?.data === "string"
-                ? error.response.data
-                : t("common:apiErrors.unknown"),
-          }),
-        );
+    try {
+      const response = await axios.post<string>(url, data);
+      addAlert(
+        mkAlert({
+          variant: "success",
+          message: response.data,
+        }),
+      );
+      trackEvent("user:export:submitted");
+      return true;
+    } catch (error) {
+      console.log(error);
+      addAlert(
+        mkAlert({
+          variant: "error",
+          message:
+            isAxiosError(error) && typeof error.response?.data === "string"
+              ? error.response.data
+              : t("common:apiErrors.unknown"),
+        }),
+      );
+      return false;
+    } finally {
+      runInAction(() => {
+        state.loading = false;
       });
+    }
   };
 
   const fetchTags = async (): Promise<Array<Tag>> => {

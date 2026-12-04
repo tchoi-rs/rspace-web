@@ -1,4 +1,5 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import fc, { type Arbitrary } from "fast-check";
 import { describe, expect, test, vi } from "vitest";
 import { mkValidator } from "../../util/Validator";
@@ -59,6 +60,64 @@ describe("ExportRepo", () => {
     });
     const repo1RadioButton = screen.getByTestId<HTMLInputElement>("radio-button-app.repo1");
     expect(repo1RadioButton).toBeChecked();
+  });
+
+  test("propagates a DMP selection immediately to the repository configuration", async () => {
+    const user = userEvent.setup();
+    const updateRepoConfig = vi.fn();
+    const dmp = { dmpUserInternalId: 42, dmpTitle: "Plan", dmpId: "plan-42" };
+    render(
+      <ExportRepo
+        {...props}
+        repoList={[{ ...zenodoRepoList[0], linkedDMPs: [dmp], repoCfg: -1 }]}
+        updateRepoConfig={updateRepoConfig}
+      />,
+    );
+
+    await user.click(await screen.findByRole("checkbox", { name: "workspace:export.repositories.dmp.associateLabel" }));
+    await user.click(
+      within(await screen.findByRole("table")).getByRole("checkbox", {
+        name: "apps:dmpIntegrations.dialog.selectPlanLabel",
+      }),
+    );
+
+    expect(updateRepoConfig).toHaveBeenLastCalledWith(expect.objectContaining({ selectedDMPs: [42] }));
+  });
+
+  test("restores the displayed license from the saved repository configuration", async () => {
+    const figshareRepo = {
+      ...repoList[0],
+      repoName: "app.figshare",
+      repoCfg: -1,
+      license: {
+        ...repoList[0].license,
+        licenses: [
+          {
+            licenseDefinition: { name: "CC-0", url: "https://example.com/cc0" },
+            defaultLicense: false,
+          },
+          {
+            licenseDefinition: { name: "CC-BY", url: "https://example.com/cc-by" },
+            defaultLicense: false,
+          },
+        ],
+      },
+    };
+    render(
+      <ExportRepo
+        {...props}
+        repoList={[figshareRepo]}
+        repoDetails={{
+          ...repoConfig,
+          selectedDMPs: [],
+          meta: { ...repoConfig.meta, licenseName: "CC-BY", licenseUrl: "https://example.com/cc-by" },
+        }}
+      />,
+    );
+
+    expect(
+      await screen.findByRole("combobox", { name: "workspace:export.repositories.figshare.license" }),
+    ).toHaveTextContent("CC-BY");
   });
   const arbListOfDMPs = (n: number): Arbitrary<Array<DMP>> =>
     fc.array(

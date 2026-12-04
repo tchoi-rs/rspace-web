@@ -17,9 +17,11 @@ import com.researchspace.model.User;
 import com.researchspace.model.permissions.IPermissionUtils;
 import com.researchspace.model.permissions.PermissionType;
 import com.researchspace.model.preference.HierarchicalPermission;
+import com.researchspace.model.system.SystemProperty;
 import com.researchspace.model.system.SystemPropertyValue;
 import com.researchspace.service.JsonMessageSource;
 import com.researchspace.service.MessageSourceUtils;
+import com.researchspace.service.SystemPropertyName;
 import com.researchspace.testutils.TestFactory;
 import org.apache.shiro.authz.AuthorizationException;
 import org.junit.jupiter.api.BeforeEach;
@@ -27,6 +29,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -108,6 +111,22 @@ class SystemPropertyManagerImplTest {
     assertSame(value, manager.save(value, subject));
     assertSame(value, manager.save(value, null));
     verifyNoInteractions(permissionUtils);
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"", " ", "not-a-permission"})
+  void communityAutosharingRejectsBlankAndInvalidValuesAtServiceBoundary(String invalidValue) {
+    SystemProperty property = createPermissionEnumSystemProperty();
+    property
+        .getDescriptor()
+        .setName(SystemPropertyName.GROUP_AUTOSHARING_AVAILABLE.getPropertyName());
+    SystemPropertyValue invalid = new SystemPropertyValue(property, invalidValue, community);
+    User subject = TestFactory.createAnyUser("authorized");
+
+    assertThrows(IllegalArgumentException.class, () -> manager.save(invalid, subject));
+
+    verifyNoInteractions(permissionUtils);
+    verify(dao, never()).save(any());
   }
 
   private SystemPropertyValue save(boolean byId, User subject) {

@@ -698,6 +698,62 @@ public class FormManagerTest extends SpringTransactionalTest {
   }
 
   @Test
+  public void copyRequiresReadPermissionOnSourceForm() {
+    RSForm privateForm = formMgr.create(user);
+    logoutCurrUserAndLoginAs(USER1A, USER1APWD);
+    User otherUser = userDao.getUserByUsername(USER1A);
+
+    assertThrows(
+        AuthorizationException.class,
+        () ->
+            formMgr.copy(
+                privateForm.getId(), otherUser, new CopyIndependentFormAndFieldFormPolicy()));
+  }
+
+  @Test
+  public void formVersionChangesRequireWritePermission() {
+    RSForm form = formMgr.create(user);
+    form.publish();
+    formMgr.save(form, user);
+    RSForm temporaryForm = formMgr.getForEditing(form.getId(), user, anySessionTracker());
+
+    logoutCurrUserAndLoginAs(USER1A, USER1APWD);
+    User otherUser = userDao.getUserByUsername(USER1A);
+
+    assertThrows(
+        AuthorizationException.class,
+        () -> formMgr.updateVersion(temporaryForm.getId(), otherUser));
+    assertThrows(
+        AuthorizationException.class,
+        () -> formMgr.abandonUpdateForm(temporaryForm.getId(), otherUser));
+
+    temporaryForm.setOwner(otherUser);
+    formDao.save(temporaryForm);
+    assertThrows(
+        AuthorizationException.class,
+        () -> formMgr.updateVersion(temporaryForm.getId(), otherUser));
+    assertThrows(
+        AuthorizationException.class,
+        () -> formMgr.abandonUpdateForm(temporaryForm.getId(), otherUser));
+    assertTrue(formMgr.get(temporaryForm.getId(), user).isTemporary());
+  }
+
+  @Test
+  public void savingFormTagsRequiresWritePermission() {
+    RSForm form = formMgr.create(user);
+    logoutCurrUserAndLoginAs(USER1A, USER1APWD);
+    User otherUser = userDao.getUserByUsername(USER1A);
+
+    assertThrows(
+        AuthorizationException.class,
+        () -> formMgr.saveFormTag(form.getId(), "private_tag", otherUser));
+    assertNull(formMgr.get(form.getId(), user).getTags());
+
+    formMgr.saveFormTag(form.getId(), "owner_tag", user);
+    assertEquals("owner_tag", formMgr.get(form.getId(), user).getTags());
+  }
+
+  @Test
   public void copiedTemporaryFieldIdsExcludeFieldsAddedDuringEdit() {
     RSForm form = formMgr.create(user);
     FieldForm originalField = TestFactory.createTextFieldForm();

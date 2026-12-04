@@ -16,7 +16,7 @@ import usePrimaryAction, {
   useImagePreviewOfGalleryFile,
   usePdfPreviewOfGalleryFile,
 } from "../primaryActionHooks";
-import { type GalleryFile, idToString } from "../useGalleryListing";
+import { type DownloadHrefOptions, type GalleryFile, idToString } from "../useGalleryListing";
 import { useGallerySelection } from "../useGallerySelection";
 import { useAsposePreview } from "./CallableAsposePreview";
 import { useImagePreview } from "./CallableImagePreview";
@@ -221,6 +221,14 @@ const Preview = ({ file, zoom, visible }: { file: GalleryFile; zoom: number; vis
   >(null);
 
   React.useEffect(() => {
+    if (!visible) return;
+    const controller = new AbortController();
+    let active = true;
+    let ownedObjectUrl: Url | null = null;
+    setNumPages(0);
+    setImageUrl(null);
+    setPdfUrl(null);
+    setAsposePdfUrl(null);
     canPreviewAsImage(file)
       .map((getDownloadHref) => ({ key: "image", getDownloadHref }))
       .orElseTry(() =>
@@ -230,8 +238,8 @@ const Preview = ({ file, zoom, visible }: { file: GalleryFile; zoom: number; vis
         })),
       )
       .orElseTry<
-        | { key: "image"; getDownloadHref: () => Promise<Url> }
-        | { key: "pdf"; getDownloadHref: () => Promise<Url> }
+        | { key: "image"; getDownloadHref: (options?: DownloadHrefOptions) => Promise<Url> }
+        | { key: "pdf"; getDownloadHref: (options?: DownloadHrefOptions) => Promise<Url> }
         | { key: "aspose" }
       >(() =>
         canPreviewWithAspose(file).map(() => ({
@@ -243,31 +251,36 @@ const Preview = ({ file, zoom, visible }: { file: GalleryFile; zoom: number; vis
           if (preview.key === "image") {
             setImageUrl({ tag: "loading" });
             try {
-              const downloadHref = await preview.getDownloadHref();
-              setImageUrl({ tag: "loaded", url: downloadHref });
+              const downloadHref = await preview.getDownloadHref({ signal: controller.signal, cache: false });
+              if (downloadHref.startsWith("blob:")) ownedObjectUrl = downloadHref;
+              if (active) setImageUrl({ tag: "loaded", url: downloadHref });
+              else if (ownedObjectUrl) URL.revokeObjectURL(ownedObjectUrl);
             } catch {
-              setImageUrl({ tag: "error" });
+              if (active) setImageUrl({ tag: "error" });
             }
           } else if (preview.key === "pdf") {
             setPdfUrl({ tag: "loading" });
             try {
-              const downloadHref = await preview.getDownloadHref();
-              setPdfUrl({ tag: "loaded", url: downloadHref });
+              const downloadHref = await preview.getDownloadHref({ signal: controller.signal, cache: false });
+              if (downloadHref.startsWith("blob:")) ownedObjectUrl = downloadHref;
+              if (active) setPdfUrl({ tag: "loaded", url: downloadHref });
+              else if (ownedObjectUrl) URL.revokeObjectURL(ownedObjectUrl);
             } catch {
-              setPdfUrl({ tag: "error" });
+              if (active) setPdfUrl({ tag: "error" });
             }
           } else {
             setAsposePdfUrl({ tag: "loading" });
             try {
               const { data } = await axios.get<unknown>(
                 `/Streamfile/ajax/convert/${idToString(file.id).elseThrow()}?outputFormat=pdf`,
+                { signal: controller.signal },
               );
               const fileName = Parsers.isObject(data)
                 .flatMap(Parsers.isNotNull)
                 .flatMap(Parsers.getValueWithKey("data"))
                 .flatMap(Parsers.isString)
                 .orElse(null);
-              if (fileName) {
+              if (fileName && active) {
                 setAsposePdfUrl({
                   tag: "loaded",
                   url: `/Streamfile/direct/${idToString(file.id).elseThrow()}?fileName=${fileName}`,
@@ -289,14 +302,20 @@ const Preview = ({ file, zoom, visible }: { file: GalleryFile; zoom: number; vis
                   });
               }
             } catch {
-              setAsposePdfUrl({
-                tag: "error",
-              });
+              if (active)
+                setAsposePdfUrl({
+                  tag: "error",
+                });
             }
           }
         })();
       });
-  }, []);
+    return () => {
+      active = false;
+      controller.abort();
+      if (ownedObjectUrl) URL.revokeObjectURL(ownedObjectUrl);
+    };
+  }, [file, visible]);
 
   function onDocumentLoadSuccess({ numPages: nextNumPages }: { numPages: number }): void {
     setNumPages(nextNumPages);
@@ -567,9 +586,16 @@ export default function Carousel({ listing }: CarouselArgs): React.ReactNode {
           minHeight: "0",
         }}
       >
-        {listing.list.map((f, i) => (
-          <Preview file={f} zoom={zoom} visible={i === visibleIndex} key={f.key} />
-        ))}
+        {listing.list[visibleIndex] && (
+          <Preview
+            file={listing.list[visibleIndex]}
+            zoom={zoom}
+            visible={true}
+            key={`${listing.list[visibleIndex].key}:${listing.list[visibleIndex].version ?? "unversioned"}:${
+              listing.list[visibleIndex].modificationDate?.getTime() ?? "undated"
+            }`}
+          />
+        )}
       </Box>
     </Stack>
   );

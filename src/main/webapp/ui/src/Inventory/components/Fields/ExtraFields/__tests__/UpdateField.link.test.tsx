@@ -1,5 +1,5 @@
 import { ThemeProvider } from "@mui/material/styles";
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { act, cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -163,6 +163,24 @@ describe("UpdateField — Field Type select includes Link", () => {
 
     expect(screen.getByRole("combobox", { name: RELATION_TYPE_LABEL })).toBeInTheDocument();
     expect(screen.getByRole("textbox", { name: "inventory:fields.link.editor.targetGlobalId" })).toBeInTheDocument();
+  });
+
+  it("discards a new field by its identity in the complete field list", async () => {
+    const hiddenField = makeExtraField({ name: "Hidden" });
+    const extraField = makeExtraField({ name: "Visible" });
+    const record = makeRecord();
+    record.extraFields = [hiddenField, extraField];
+    const user = userEvent.setup();
+    render(
+      <ThemeProvider theme={materialTheme}>
+        <UpdateField extraField={extraField} index={0} record={record} />
+      </ThemeProvider>,
+    );
+
+    await user.click(screen.getByRole("button", { name: CANCEL_UPDATE_LABEL }));
+
+    const removeExtraField = record.removeExtraField;
+    expect(vi.mocked(removeExtraField)).toHaveBeenCalledWith(null, 1);
   });
 
   it("opens the inventory browser dialog from the Browse Inventory button", async () => {
@@ -359,6 +377,44 @@ describe("UpdateField — Field Type select includes Link", () => {
     expect(await screen.findByText(TARGET_NOT_FOUND)).toBeInTheDocument();
     // eslint-disable-next-line @typescript-eslint/unbound-method -- mock inspection
     const updateExtraField = record.updateExtraField;
+    expect(vi.mocked(updateExtraField)).not.toHaveBeenCalled();
+  });
+
+  it("does not commit a pending target check after Cancel", async () => {
+    let resolveCheck: (exists: boolean) => void = () => {};
+    const pendingCheck = new Promise<boolean>((resolve) => {
+      resolveCheck = resolve;
+    });
+    mockCheckLinkTargetExists.mockReturnValueOnce(pendingCheck);
+    const extraField = makeExtraField({
+      id: 1,
+      name: "Existing",
+      type: "Link",
+      initial: false,
+      newFieldRequest: false,
+      link: { relationType: "References", targetGlobalId: "SA42", versionPin: null },
+    });
+    const record = makeRecord();
+    const user = userEvent.setup();
+    render(
+      <ThemeProvider theme={materialTheme}>
+        <UpdateField extraField={extraField} record={record} />
+      </ThemeProvider>,
+    );
+
+    const target = screen.getByRole("textbox", { name: "inventory:fields.link.editor.targetGlobalId" });
+    await user.clear(target);
+    await user.type(target, "SA43");
+    await user.click(screen.getByRole("button", { name: UPDATE_FIELD_LABEL }));
+    await user.click(screen.getByRole("button", { name: CANCEL_UPDATE_LABEL }));
+    const updateExtraField = record.updateExtraField;
+    vi.mocked(updateExtraField).mockClear();
+
+    await act(async () => {
+      resolveCheck(true);
+      await pendingCheck;
+    });
+
     expect(vi.mocked(updateExtraField)).not.toHaveBeenCalled();
   });
 

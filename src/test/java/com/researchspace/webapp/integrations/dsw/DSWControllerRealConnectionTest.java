@@ -19,9 +19,11 @@ import com.researchspace.model.apps.AppConfigElement;
 import com.researchspace.model.apps.AppConfigElementDescriptor;
 import com.researchspace.model.apps.AppConfigElementSet;
 import com.researchspace.model.apps.UserAppConfig;
+import com.researchspace.model.dto.IntegrationInfo;
 import com.researchspace.model.oauth.UserConnection;
 import com.researchspace.model.preference.SettingsType;
 import com.researchspace.service.DMPManager;
+import com.researchspace.service.IntegrationsHandler;
 import com.researchspace.service.JsonMessageSource;
 import com.researchspace.service.MediaManager;
 import com.researchspace.service.MessageSourceUtils;
@@ -58,6 +60,7 @@ public class DSWControllerRealConnectionTest extends SpringTransactionalTest {
   private static String MSG_PROJECT_ERROR = "Error retrieving DSW project";
 
   @Autowired protected SystemPropertyManager sysPropMgr;
+  @Autowired private OutboundDestinationPolicy dswDestinationPolicy;
 
   private DSWClient dswClient;
 
@@ -68,6 +71,7 @@ public class DSWControllerRealConnectionTest extends SpringTransactionalTest {
   @Mock private UserConnectionManager source;
   @Mock private MediaManager mediaManager;
   @Mock private DMPManager dmpManager;
+  @Mock private IntegrationsHandler integrationsHandler;
 
   private ObjectMapper mapper = new ObjectMapper();
 
@@ -81,8 +85,16 @@ public class DSWControllerRealConnectionTest extends SpringTransactionalTest {
 
   @BeforeEach
   public void setup() throws Exception {
-    dswClient = new DSWClient(source, userManager, mediaManager, dmpManager);
-    dswController = new DSWController(dswClient, userManager, userAppConfigMgr);
+    dswClient =
+        new DSWClient(
+            source,
+            userManager,
+            integrationsHandler,
+            mediaManager,
+            dmpManager,
+            dswDestinationPolicy);
+    dswController =
+        new DSWController(dswClient, userManager, userAppConfigMgr, integrationsHandler);
 
     ReflectionTestUtils.setField(
         dswController, "messages", new MessageSourceUtils(new JsonMessageSource()));
@@ -117,6 +129,10 @@ public class DSWControllerRealConnectionTest extends SpringTransactionalTest {
     connection.setAccessToken(apiKey);
 
     when(userManager.getAuthenticatedUserInSession()).thenReturn(u);
+    IntegrationInfo dswInfo = new IntegrationInfo();
+    dswInfo.setAvailable(true);
+    dswInfo.setEnabled(true);
+    when(integrationsHandler.getIntegration(u, "DSW")).thenReturn(dswInfo);
     when(source.findByUserNameProviderName(anyString(), anyString(), anyString()))
         .thenReturn(Optional.of(connection));
   }

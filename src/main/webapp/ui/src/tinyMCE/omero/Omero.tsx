@@ -38,6 +38,26 @@ const DEFAULT_ORDER = Order.asc;
 const DEFAULT_ORDERBY = "name";
 export const getOrder = (): string => (localStorage.getItem(ORDER_KEY) || DEFAULT_ORDER).replace(/['"]+/g, "");
 export const getOrderBy = (): string => (localStorage.getItem(ORDER_BY_KEY) || DEFAULT_ORDERBY).replace(/['"]+/g, "");
+
+export const doesOmeroItemHaveMatchingValue = (item: OmeroItem, term: string): boolean => {
+  const searchableMetadata = [
+    item.name,
+    item.type,
+    item.description,
+    item.firstDescription,
+    item.parentName,
+    item.parentType,
+    item.plateAcquisitionName,
+    item.omeroConnectionKey,
+    ...item.paths,
+    ...(item.dataDescriptionArray ?? []),
+    ...item.displayImageData,
+    ...(item.samplesUrls ?? []),
+  ];
+  const normalizedTerm = term.toLocaleLowerCase();
+  return searchableMetadata.some((value) => value?.toLocaleLowerCase().includes(normalizedTerm));
+};
+
 function Omero({ omero_web_url }: OmeroArgs): React.ReactNode {
   const { t } = useTranslation("workspace");
   const visibleHeaderCells = useMemo<Array<Cell<string>>>(
@@ -86,6 +106,8 @@ function Omero({ omero_web_url }: OmeroArgs): React.ReactNode {
       } else if (error.response.status === 400) {
         setErrorMessage(error.response.data);
         setErrorReason(ErrorReason.BadRequest);
+      } else {
+        setErrorReason(ErrorReason.UNKNOWN);
       }
     } else {
       setErrorReason(ErrorReason.UNKNOWN);
@@ -449,6 +471,9 @@ function Omero({ omero_web_url }: OmeroArgs): React.ReactNode {
     parent?: OmeroItem,
     shouldSort: boolean = true,
   ): Array<OmeroItem> => {
+    if (items.length === 0) {
+      return [];
+    }
     let displayData: Array<OmeroItem> = [];
     const omeroConnectionKey = items[0].omeroConnectionKey;
     formatDataForDisplay(items, parentPaths, omeroConnectionKey, parent, shouldSort).forEach((item) => {
@@ -570,29 +595,6 @@ function Omero({ omero_web_url }: OmeroArgs): React.ReactNode {
     );
     return image;
   };
-  //return true if item has a string property that includes 'term' - also recursively checks items object
-  //properties for a match but ignores item's `children` field, as they are separately displayed as their own table rows
-  const doesItemHaveMatchingValue = (item: unknown, term: string): boolean => {
-    if (!item || typeof item !== "object") {
-      return false;
-    }
-
-    let doesHaveMatch = false;
-    for (const [key, value] of Object.entries(item)) {
-      if (value && typeof value === "object") {
-        if (key !== "children") {
-          if (doesItemHaveMatchingValue(value, term)) {
-            doesHaveMatch = true;
-            break;
-          }
-        }
-      } else if (value && typeof value === "string" && value.toLowerCase().indexOf(term.toLowerCase()) !== -1) {
-        doesHaveMatch = true;
-        break;
-      }
-    }
-    return doesHaveMatch;
-  };
   const refreshItems = () => {
     setItems([...items]);
   };
@@ -603,7 +605,7 @@ function Omero({ omero_web_url }: OmeroArgs): React.ReactNode {
       const newData = [...items];
       const itemsToUnSelect: Array<string> = [];
       newData.forEach((item) => {
-        item.hide = !doesItemHaveMatchingValue(item, filterTerm);
+        item.hide = !doesOmeroItemHaveMatchingValue(item, filterTerm);
         if (item.hide) {
           itemsToUnSelect.push(`${item.type}_${item.id}`);
         }

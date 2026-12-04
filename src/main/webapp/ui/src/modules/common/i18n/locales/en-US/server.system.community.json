@@ -67,7 +67,8 @@
     "removeGroupLinkLabel": "Remove group",
     "settings": {
       "errors": {
-        "systemDenied": "System setting was set to DENIED by system admin and cannot be overridden."
+        "systemDenied": "System setting was set to DENIED by system admin and cannot be overridden.",
+        "invalidValue": "The selected community setting value is invalid."
       }
     }
   }

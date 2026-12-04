@@ -18,6 +18,8 @@ import com.researchspace.service.MessageSourceUtils;
 import com.researchspace.service.UserManager;
 import com.researchspace.testutils.BaseManagerTestCaseBase.MockPrincipal;
 import com.researchspace.testutils.TestFactory;
+import com.researchspace.webapp.integrations.dsw.OutboundDestinationPolicy;
+import java.net.URI;
 import java.security.Principal;
 import java.util.HashMap;
 import java.util.Map;
@@ -36,6 +38,7 @@ public class IntegrationControllerTest {
   MessageSourceUtils messages = new MessageSourceUtils(new JsonMessageSource());
   @Mock IntegrationsHandler handler;
   @Mock UserManager userMgr;
+  @Mock OutboundDestinationPolicy dswDestinationPolicy;
   User subject;
   Principal principal;
 
@@ -139,6 +142,61 @@ public class IntegrationControllerTest {
     verify(handler, never())
         .saveAppOptions(
             Mockito.any(), Mockito.any(), Mockito.any(), Mockito.anyBoolean(), Mockito.any());
+  }
+
+  @Test
+  public void dswServerUrlIsValidatedBeforeOptionsAreSaved() {
+    when(userMgr.getAuthenticatedUserInSession()).thenReturn(subject);
+    when(dswDestinationPolicy.validate("https://dsw.example.org"))
+        .thenReturn(URI.create("https://dsw.example.org"));
+
+    integrationCtrller.saveAppOptions(
+        null, "dsw", Map.of("DSW_URL", "https://dsw.example.org", "DSW_ALIAS", "main"));
+
+    verify(handler)
+        .saveAppOptions(
+            Mockito.isNull(),
+            Mockito.anyMap(),
+            Mockito.eq("dsw"),
+            Mockito.eq(false),
+            Mockito.eq(subject));
+    verify(dswDestinationPolicy).validate("https://dsw.example.org");
+  }
+
+  @Test
+  public void invalidDswServerUrlDoesNotSaveOptions() {
+    when(dswDestinationPolicy.validate("http://127.0.0.1"))
+        .thenThrow(new IllegalArgumentException("blocked destination"));
+
+    AjaxReturnObject<IntegrationInfo> result =
+        integrationCtrller.saveAppOptions(
+            null, "DSW", Map.of("DSW_URL", "http://127.0.0.1", "DSW_ALIAS", "main"));
+
+    assertNotNull(result.getErrorMsg());
+    assertEquals(
+        messages.getMessage("apps.dsw.errors.serverUrl"),
+        result.getErrorMsg().getErrorMessages().get(0));
+    verify(handler, never())
+        .saveAppOptions(
+            Mockito.any(), Mockito.any(), Mockito.anyString(), Mockito.anyBoolean(), Mockito.any());
+  }
+
+  @Test
+  public void saveAppOptionsReturnsTransactionIdWithoutCachingIt() {
+    String appName = IntegrationsHandler.DATAVERSE_APP_NAME;
+    IntegrationInfo savedState = new IntegrationInfo();
+    when(userMgr.getAuthenticatedUserInSession()).thenReturn(subject);
+    when(handler.saveAppOptions(null, Map.of("DATAVERSE_ALIAS", "main"), appName, false, subject))
+        .thenReturn(73L);
+    when(handler.isValidIntegration(appName)).thenReturn(true);
+    when(handler.getIntegration(subject, appName)).thenReturn(savedState);
+
+    AjaxReturnObject<IntegrationInfo> result =
+        integrationCtrller.saveAppOptions(null, appName, Map.of("DATAVERSE_ALIAS", "main"));
+
+    assertEquals("73", result.getData().getSavedOptionsId());
+    assertNull(savedState.getSavedOptionsId());
+    assertNull(integrationCtrller.getIntegrationInfo(appName).getData().getSavedOptionsId());
   }
 
   private IntegrationInfo egnyteInfo(String domainUrl) {

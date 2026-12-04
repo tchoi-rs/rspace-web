@@ -24,6 +24,7 @@ import com.researchspace.service.MessageSourceUtils;
 import com.researchspace.service.SystemPropertyManager;
 import com.researchspace.service.SystemPropertyName;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.stream.Collectors;
@@ -107,6 +108,21 @@ public class SystemPropertyManagerImpl extends GenericManagerImpl<SystemProperty
   @CachePut(key = "#spv.property.name + (#spv.community != null ? #spv.community.id : '')")
   @CacheEvict(allEntries = true, value = INTEGRATION_INFO)
   public SystemPropertyValue save(SystemPropertyValue spv, User subject) {
+    if (spv.getCommunity() != null
+        && spv.getProperty() != null
+        && SystemPropertyName.GROUP_AUTOSHARING_AVAILABLE
+            .getPropertyName()
+            .equals(spv.getProperty().getName())) {
+      String value = spv.getValue();
+      if (value == null || value.isBlank()) {
+        throw new IllegalArgumentException("Community property value must not be blank");
+      }
+      try {
+        spv.setValue(HierarchicalPermission.valueOf(value.toUpperCase(Locale.ROOT)).name());
+      } catch (IllegalArgumentException e) {
+        throw new IllegalArgumentException("Invalid community property value", e);
+      }
+    }
     assertMayChange(spv, subject);
     handlePropertyChanges(spv, subject);
     // Re-fetch the SystemProperty to ensure it is managed within the current session.

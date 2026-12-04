@@ -166,6 +166,67 @@ public class SignupControllerTest {
   }
 
   @Test
+  public void ssoPiSignupFlagRequiresTrustedAttributeAndDeploymentSettings()
+      throws UserExistsException {
+    signupCtrller.setRemoteUserPolicy(new SAMLRemoteUserPolicy());
+    when(properties.isSSO()).thenReturn(true);
+    when(properties.isUserSignup()).thenReturn(true);
+    when(properties.isPicreateGroupOnSignupEnabled()).thenReturn(true);
+    when(properties.isSSOSelfDeclarePiEnabled()).thenReturn(true);
+    when(roleManager.getRole(Constants.USER_ROLE)).thenReturn(new Role(Constants.USER_ROLE));
+    when(manualSignupPolicy.saveUser(any(User.class), any()))
+        .thenAnswer(invocation -> invocation.getArgument(0));
+    when(postSignup.getRedirect(any(User.class))).thenReturn("redirect:workspace");
+
+    MockHttpServletRequest eligibleRequest = ssoSignupRequest("true");
+    User eligibleUser = createAnyUser("ssoEligible");
+    eligibleUser.setPicreateGroupOnSignup(true);
+    assertEquals(
+        "redirect:workspace",
+        signupCtrller.onSubmit(
+            eligibleUser, new BeanPropertyBindingResult(eligibleUser, "user"), eligibleRequest));
+    assertTrue(eligibleUser.isPicreateGroupOnSignup());
+
+    MockHttpServletRequest ineligibleRequest = ssoSignupRequest("false");
+    User ineligibleUser = createAnyUser("ssoIneligible");
+    ineligibleUser.setPicreateGroupOnSignup(true);
+    assertEquals(
+        "redirect:workspace",
+        signupCtrller.onSubmit(
+            ineligibleUser,
+            new BeanPropertyBindingResult(ineligibleUser, "user"),
+            ineligibleRequest));
+    assertFalse(ineligibleUser.isPicreateGroupOnSignup());
+  }
+
+  @Test
+  public void ssoPiSignupFlagRequiresSelfDeclarationDeploymentSetting() throws UserExistsException {
+    signupCtrller.setRemoteUserPolicy(new SAMLRemoteUserPolicy());
+    when(properties.isSSO()).thenReturn(true);
+    when(properties.isUserSignup()).thenReturn(true);
+    when(properties.isPicreateGroupOnSignupEnabled()).thenReturn(true);
+    when(properties.isSSOSelfDeclarePiEnabled()).thenReturn(false);
+    when(roleManager.getRole(Constants.USER_ROLE)).thenReturn(new Role(Constants.USER_ROLE));
+    when(manualSignupPolicy.saveUser(any(User.class), any()))
+        .thenAnswer(invocation -> invocation.getArgument(0));
+    when(postSignup.getRedirect(any(User.class))).thenReturn("redirect:workspace");
+
+    User user = createAnyUser("ssoSettingDisabled");
+    user.setPicreateGroupOnSignup(true);
+    signupCtrller.onSubmit(
+        user, new BeanPropertyBindingResult(user, "user"), ssoSignupRequest("true"));
+
+    assertFalse(user.isPicreateGroupOnSignup());
+  }
+
+  private MockHttpServletRequest ssoSignupRequest(String trustedPiEligibility) {
+    MockHttpServletRequest request = new MockHttpServletRequest();
+    request.setAttribute("eduPersonPrincipalName", "sso-user");
+    request.setAttribute("isAllowedPiRole", trustedPiEligibility);
+    return request;
+  }
+
+  @Test
   public void testIncomingSAMLFirstNameLastNameUtfRecoding() {
 
     // enable encoding

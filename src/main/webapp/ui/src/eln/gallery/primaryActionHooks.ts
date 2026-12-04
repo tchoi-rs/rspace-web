@@ -5,7 +5,7 @@ import Result from "../../util/result";
 import type { URL } from "../../util/types";
 import { supportedAsposeFile } from "./components/CallableAsposePreview";
 import useCollabora from "./useCollabora";
-import { chemistryFilePreview, type GalleryFile } from "./useGalleryListing";
+import { chemistryFilePreview, type DownloadHrefOptions, type GalleryFile } from "./useGalleryListing";
 import useOfficeOnline from "./useOfficeOnline";
 
 const dnaFileExtensions = ["fa", "gb", "gbk", "fasta", "fa", "dna", "seq", "sbd", "embl", "ab1"];
@@ -46,7 +46,9 @@ export function useSnapGenePreviewOfGalleryFile(): (file: GalleryFile) => Result
  * previewed as an image. If it can, then a function that produces a URL to
  * image file of such a preview is returned.
  */
-export function useImagePreviewOfGalleryFile(): (file: GalleryFile) => Result<() => Promise<URL>> {
+export function useImagePreviewOfGalleryFile(): (
+  file: GalleryFile,
+) => Result<(options?: DownloadHrefOptions) => Promise<URL>> {
   return (file) => {
     if (file.isImage && file.downloadHref) return Result.Ok(file.downloadHref);
     return previewCanAddressTheVersion(file)
@@ -122,7 +124,9 @@ export function useOfficeOnlineEdit(): (file: GalleryFile) => Result<string> {
  * Hook that returns a function that can be used to check if a file is a PDF.
  * If it is, then a function that produces a URL to the PDF file is returned.
  */
-export function usePdfPreviewOfGalleryFile(): (file: GalleryFile) => Result<() => Promise<URL>> {
+export function usePdfPreviewOfGalleryFile(): (
+  file: GalleryFile,
+) => Result<(options?: DownloadHrefOptions) => Promise<URL>> {
   return (file) => {
     if (file.extension !== "pdf") return Result.Error([new Error("The file is not a PDF")]);
     if (!file.downloadHref) return Result.Error([new Error("URL to download is missing")]);

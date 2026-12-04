@@ -1239,6 +1239,24 @@ public class RecordManagerTest extends SpringTransactionalTest {
   }
 
   @Test
+  public void cancelStructuredDocumentAutosavedEditsRequiresWriteAccess() {
+    User owner = createAndSaveAPi();
+    User reader = createAndSaveRandomUser();
+    initialiseContentWithEmptyContent(owner, reader);
+    logoutAndLoginAs(owner);
+    StructuredDocument document = createBasicDocumentInRootFolderWithText(owner, "original");
+    shareRecordWithUser(owner, document, reader);
+    recordMgr.saveTemporaryDocument(document.getFields().get(0), owner, "pending draft");
+
+    assertThrows(
+        AuthorizationException.class,
+        () ->
+            recordMgr.cancelStructuredDocumentAutosavedEdits(
+                document.getId(), reader.getUsername()));
+    assertNotNull(((StructuredDocument) recordMgr.get(document.getId())).getTempRecord());
+  }
+
+  @Test
   public void cancelStructuredDocument() throws Exception {
     Folder root = folderMgr.getRootFolderForUser(user);
     anyForm = formDao.getAll().get(0);

@@ -108,16 +108,8 @@ public class NfsFieldLinkManagerImpl implements NfsFieldLinkManager {
                 StructuredDocument::getId, doc -> doc, (first, duplicate) -> first, TreeMap::new))
         .values()
         .stream()
-        .map(doc -> toRecordInfoOrPlaceholder(doc, user))
+        .filter(doc -> permUtils.isPermitted(doc, PermissionType.READ, user))
+        .map(StructuredDocument::toRecordInfo)
         .toList();
-  }
-
-  private RecordInformation toRecordInfoOrPlaceholder(StructuredDocument doc, User user) {
-    if (permUtils.isPermitted(doc, PermissionType.READ, user)) {
-      return doc.toRecordInfo();
-    }
-    RecordInformation placeholder = new RecordInformation();
-    placeholder.setOwnerFullName(doc.getOwner().getFullName());
-    return placeholder;
   }
 }

@@ -167,6 +167,7 @@ export default class CoreFetcher {
    */
   permalinkNotFound: Permalink | null = null;
   factory: Factory;
+  private searchGeneration = 0;
 
   constructor(
     factory: Factory,
@@ -315,8 +316,13 @@ export default class CoreFetcher {
     await this.search(null, (r) => this.setResults(r));
   }
 
-  async search(_params: CoreFetcherArgs | null = null, storeResults: (results: Array<InventoryRecord>) => void) {
-    this.setLoading(true);
+  async search(
+    _params: CoreFetcherArgs | null = null,
+    storeResults: (results: Array<InventoryRecord>) => void,
+    activeGeneration?: number,
+  ) {
+    const generation = activeGeneration ?? ++this.searchGeneration;
+    if (activeGeneration === undefined) this.setLoading(true);
 
     let params = _params ?? this.generateParams();
 
@@ -348,6 +354,7 @@ export default class CoreFetcher {
             ? `${params.permalink.id}/versions/${params.permalink.version}`
             : params.permalink.id;
         const { data } = await ApiService.get<Record<string, unknown> & { globalId: GlobalId }>(endpoint, slug);
+        if (generation !== this.searchGeneration) return;
         runInAction(() => {
           this.count = 1;
         });
@@ -381,6 +388,7 @@ export default class CoreFetcher {
             omitBy(params, (v) => v === null || v === "" || typeof v === "undefined") as Record<string, string>,
           ),
         );
+        if (generation !== this.searchGeneration) return;
         const records = match<void, Array<Record<string, unknown> & { globalId: GlobalId }>>([
           [() => endpoint === "search", data.records as Array<Record<string, unknown> & { globalId: GlobalId }>],
           [() => endpoint === "samples", data.samples as Array<Record<string, unknown> & { globalId: GlobalId }>],
@@ -433,13 +441,15 @@ export default class CoreFetcher {
               query: `${params.query}*`,
             },
             storeResults,
+            generation,
           );
         }
       }
+      if (generation !== this.searchGeneration) return;
       if (this.endpoint !== endpoint)
         console.warn("search.endpoint has changed during fetching, which may result in buggy behaviour.");
-      this.setLoading(false);
     } catch (error) {
+      if (generation !== this.searchGeneration) return;
       this.resetSearch();
       const notFound = Parsers.objectPath(["response", "status"], error).flatMap(Parsers.isNumber).orElse(null) === 404;
       if (params.permalink && notFound) {
@@ -471,6 +481,8 @@ export default class CoreFetcher {
         }),
       );
       console.error("Could not perform search with parameters", params, error);
+    } finally {
+      if (generation === this.searchGeneration) this.setLoading(false);
     }
   }
 

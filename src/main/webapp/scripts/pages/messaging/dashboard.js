@@ -14,7 +14,6 @@ $(document).ready(function() {
 
     $.get(createURL("/dashboard/ajax/allMessages"), function (data) {
       $(dashboardContainer).html(data);
-      unescapeMessageContent();
     });
   });
   
@@ -24,7 +23,6 @@ $(document).ready(function() {
       .addClass(notificationListCSSclass);
     $.get(createURL("/dashboard/ajax/listNotifications"), function(data){
       $(dashboardContainer).html(data);
-      unescapeMessageContent();
     });  
   });
    
@@ -34,7 +32,6 @@ $(document).ready(function() {
       .addClass(myrequestListCSSclass);
     $.get(createURL(createURL("/dashboard/ajax/listMyRequests?orderBy=creationTime&sortOrder=DESC")), function(data){
       $(dashboardContainer).html(data);
-      unescapeMessageContent();
     });  
   });
    
@@ -49,7 +46,6 @@ $(document).ready(function() {
     $('#createRequestDlg').dialog('open');
   });
    
-  unescapeMessageContent();
 
   initCreateCalendarEntryDlg();
   initAttachFileToCalendarEntryDlg();

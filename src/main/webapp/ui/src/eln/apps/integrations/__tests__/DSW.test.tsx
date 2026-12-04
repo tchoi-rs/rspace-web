@@ -57,6 +57,7 @@ describe("DSW", () => {
           available: true,
           enabled: false,
           name: "DSW",
+          savedOptionsId: "1",
           options: {
             "1": {
               DSW_APIKEY: "new api key",
@@ -179,6 +180,7 @@ describe("DSW", () => {
           available: true,
           enabled: false,
           name: "DSW",
+          savedOptionsId: "1",
           options: {
             "1": {
               DSW_APIKEY: "apikey",
@@ -241,6 +243,7 @@ describe("DSW", () => {
           available: true,
           enabled: false,
           name: "DSW",
+          savedOptionsId: "1",
           options: {
             "1": {
               DSW_APIKEY: "apikey",
@@ -294,6 +297,7 @@ describe("DSW", () => {
           available: true,
           enabled: false,
           name: "DSW",
+          savedOptionsId: "1",
           options: {
             "1": {
               DSW_APIKEY: "apikey",
@@ -356,6 +360,7 @@ describe("DSW", () => {
           available: true,
           enabled: false,
           name: "DSW",
+          savedOptionsId: "1",
           options: {
             "1": {
               DSW_APIKEY: "apikey",

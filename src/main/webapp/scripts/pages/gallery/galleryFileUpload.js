@@ -43,7 +43,7 @@ function setUpFileUpload(config) {
       totalFiles = data.originalFiles.length;
       if (data.files[0]["size"] && data.files[0]["size"] > maxFileSize) {
         uploadErrors.push(
-          RS.msg("legacyjs.gallery.fileTooBig", data.files[0].name, RS.humanFileSize(data.files[0]["size"]), RS.humanFileSize(maxFileSize))
+          RS.msg("legacyjs.gallery.fileTooBig", RS.escapeHtml(data.files[0].name), RS.humanFileSize(data.files[0]["size"]), RS.humanFileSize(maxFileSize))
           );
       }
       if (uploadErrors.length > 0) {
@@ -81,7 +81,7 @@ function setUpFileUpload(config) {
       var result = data.result.data;
       if (result) {
         progressBar.message(
-          RS.msg("legacyjs.gallery.uploaded", result.hasOwnProperty("name") ? result.name : result.fileName)
+          RS.msg("legacyjs.gallery.uploaded", RS.escapeHtml(result.hasOwnProperty("name") ? result.name : result.fileName))
         );
         fileCount++;
       } else {

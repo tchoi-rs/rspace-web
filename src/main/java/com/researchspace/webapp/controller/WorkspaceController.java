@@ -717,6 +717,12 @@ public class WorkspaceController extends BaseController {
     User sharer = userManager.getUserByUsername(principal.getName(), true);
     ErrorList error = new ErrorList();
     if (shareConfig.isPublish()) {
+      if (shareConfig.getPublicationMode() == null
+          || shareConfig.getValues() == null
+          || shareConfig.getValues().length != 1) {
+        return new AjaxReturnObject<>(
+            null, ErrorList.of(getText("errors.required", new Object[] {"publicationMode"})));
+      }
       User anonymous = userManager.getUserByUsername(RecordGroupSharing.ANONYMOUS_USER);
       ShareConfigElement anonymousShare = new ShareConfigElement();
       anonymousShare.setUserId(anonymous.getId());
@@ -725,7 +731,8 @@ public class WorkspaceController extends BaseController {
       anonymousShare.setDisplayContactDetails(
           existingAnonymousShareConfig.isDisplayContactDetails());
       anonymousShare.setPublicationSummary(existingAnonymousShareConfig.getPublicationSummary());
-      anonymousShare.setPublishOnInternet(existingAnonymousShareConfig.isPublishOnInternet());
+      anonymousShare.setPublishOnInternet(
+          ShareConfigCommand.PublicationMode.INTERNET.equals(shareConfig.getPublicationMode()));
       shareConfig.setValues(new ShareConfigElement[] {anonymousShare});
     }
     SharingResult sharingResult = recordShareHandler.shareRecordsWithResult(shareConfig, sharer);

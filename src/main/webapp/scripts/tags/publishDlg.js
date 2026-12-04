@@ -18,6 +18,7 @@
 function createPublishDialog(idsToPublishGetter, onpublish = null, tagSelector = '#publish-dialog') {
     onpublish = onpublish || function (publishedIds) {};
     const publishLabel = RS.msg("legacyjs.core.share.publish");
+    let publicationMode = "INTERNET";
 
     $(tagSelector).dialog({
         modal : true,
@@ -26,11 +27,12 @@ function createPublishDialog(idsToPublishGetter, onpublish = null, tagSelector =
         height : 630,
         title: publishLabel,
         open : function(event, ui) {
+            publicationMode = $(this).find("#publishPublicHeader").length > 0 ? "INTERNET" : "LINK";
             $(this).find(".accordion").accordion({
                 heightStyle: "content", // Another option is heightStyle: "fill".
                 active: 0,
                 collapsible: false,
-                activate: function( event, ui ) {
+                beforeActivate: function( event, ui ) {
                     if($(ui.oldHeader).length > 0) {
                         if ($(ui.oldHeader)[0].id === 'publishPublicHeader') {
                             clearPublishOnInternetFields();
@@ -38,7 +40,10 @@ function createPublishDialog(idsToPublishGetter, onpublish = null, tagSelector =
                             clearPublishLinkFields();
                         }
                     }
-                    // Fires after the animation, so the clear above can undo a confirmation typed early in the new section.
+                    publicationMode = $(ui.newHeader)[0].id === 'publishPublicHeader' ? "INTERNET" : "LINK";
+                    disablePublishButton();
+                },
+                activate: function( event, ui ) {
                     if (isConfirmed($(ui.newPanel).find('#make_public_confirmation, #make_public_link_confirmation').val())) {
                         enablePublishButton();
                     }
@@ -56,10 +61,12 @@ function createPublishDialog(idsToPublishGetter, onpublish = null, tagSelector =
             }},
             { id: 'publish-dialog-submit-btn', text: publishLabel, click: function() {
                 const isCloud = $(this).data("isCloud");
-                const publishOnInternet = isConfirmed($('input[id="make_public_confirmation"]').val());
-                const publishLink = isConfirmed($('input[id="make_public_link_confirmation"]').val());
-                // The button is disabled until "confirm" is typed, so this is only a backstop
-                if (!publishOnInternet && !publishLink) {
+                const publishOnInternet = publicationMode === "INTERNET";
+                const confirmationSelector = publishOnInternet
+                    ? 'input[id="make_public_confirmation"]'
+                    : 'input[id="make_public_link_confirmation"]';
+                // The button is disabled until the active mode's field is confirmed, so this is only a backstop.
+                if (!isConfirmed($(confirmationSelector).val())) {
                     return;
                 }
                 const publicationSummary = publishOnInternet ? $("#publicationDescription").val() : $("#publicationLinkDescription").val();
@@ -71,10 +78,10 @@ function createPublishDialog(idsToPublishGetter, onpublish = null, tagSelector =
                     idsToShare : idsToPublish,
                     values : [{
                         publicationSummary: publicationSummary,
-                        displayContactDetails: displayContactDetails,
-                        publishOnInternet: publishOnInternet
+                        displayContactDetails: displayContactDetails
                     }],
-                    publish: true
+                    publish: true,
+                    publicationMode: publicationMode
                 });
                 RS.blockPage(RS.msg("legacyjs.core.share.publishing", idsToPublish.length));
                 var urlString = isCloud ? "/cloud/ajax/shareRecord" :  "/workspace/ajax/shareRecord";

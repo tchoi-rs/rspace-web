@@ -190,7 +190,13 @@ public class SignupController extends BaseController {
   private boolean getIsAllowedPiRoleFromRemote(HttpServletRequest req) {
     String rc =
         remoteUserPolicy.getOtherRemoteAttributes(req).get(RemoteUserAttribute.IS_ALLOWED_PI_ROLE);
-    return "true".equals(rc);
+    return StringUtils.equalsIgnoreCase("true", rc);
+  }
+
+  private boolean isSsoPiSignupAllowed(HttpServletRequest request) {
+    return properties.isPicreateGroupOnSignupEnabled()
+        && properties.isSSOSelfDeclarePiEnabled()
+        && getIsAllowedPiRoleFromRemote(request);
   }
 
   private String ensureUtf8EncodingForSAMLAttributeValue(String rc) {
@@ -264,6 +270,9 @@ public class SignupController extends BaseController {
       }
       user.setPassword(pwd);
       user.setConfirmPassword(pwd);
+      if (!isSsoPiSignupAllowed(request)) {
+        user.setPicreateGroupOnSignup(false);
+      }
     }
     addRole(user);
 

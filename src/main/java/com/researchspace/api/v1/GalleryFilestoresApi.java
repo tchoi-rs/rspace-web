@@ -59,9 +59,9 @@ public interface GalleryFilestoresApi {
       Long filestoreId, String remotePath, User user) throws BindException;
 
   /**
-   * Returns the ELN documents linking the filestore item, oldest first, through any user's
-   * filestore of the same filesystem. Documents the user cannot read are owner-only placeholders.
-   * Requires read access; works for every filestore type.
+   * Returns the ELN documents the caller can read that link the filestore item, oldest first,
+   * through any user's filestore of the same filesystem. Requires ownership of the addressed
+   * filestore and read access to its filesystem and item; works for every filestore type.
    */
   @GetMapping("/filestores/{filestoreId}/linkedDocuments")
   List<ApiGalleryFilestoreLinkedDocument> getFilestoreItemLinkedDocuments(

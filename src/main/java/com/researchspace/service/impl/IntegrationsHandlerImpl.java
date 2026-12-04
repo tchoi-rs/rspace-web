@@ -701,7 +701,7 @@ public class IntegrationsHandlerImpl implements IntegrationsHandler {
   @CacheEvict(
       value = INTEGRATION_INFO,
       key = "#user.username + #appName.toUpperCase(T(java.util.Locale).ROOT)")
-  public void saveAppOptions(
+  public Long saveAppOptions(
       Long optionsId,
       Map<String, String> originalOptions,
       String appName,
@@ -723,9 +723,10 @@ public class IntegrationsHandlerImpl implements IntegrationsHandler {
         throw new IllegalStateException(
             messages.getMessage("apps.github.errors.oauthConnectionRequired"));
       }
-      userConnManager.saveWithNewAppConfigElementSet(
-          options, GITHUB_APP_NAME, accessToken, null, trustedOrigin, user);
-      return;
+      UserConnection savedConnection =
+          userConnManager.saveWithNewAppConfigElementSet(
+              options, GITHUB_APP_NAME, accessToken, null, trustedOrigin, user);
+      return Long.valueOf(savedConnection.getId().getProviderUserId());
     }
     String existingAlias = null;
     if (DSW_APP_NAME.equals(appName) && null != optionsId) {
@@ -748,26 +749,21 @@ public class IntegrationsHandlerImpl implements IntegrationsHandler {
       throw new IllegalArgumentException(
           messages.getMessage("apps.errors.newConfigMissingCredential"));
     }
-    UserAppConfig savedConfig =
-        appConfigMgr.saveAppConfigElementSet(
+    AppConfigElementSet savedSet =
+        appConfigMgr.saveAppConfigElementSetAndReturnSavedSet(
             options, optionsId, trustedOrigin, user, getAppNameFromIntegrationName(appName));
+    Long savedOptionsId = optionsId != null ? optionsId : savedSet.getId();
     if (DATAVERSE_APP_NAME.equals(appName) || MSTEAMS_APP_NAME.equals(appName)) {
-      Long credentialSetId =
-          optionsId != null
-              ? optionsId
-              : savedConfig.getAppConfigElementSets().stream()
-                  .mapToLong(AppConfigElementSet::getId)
-                  .max()
-                  .orElseThrow();
       saveConfigSetCredential(
           user,
           appName,
-          credentialSetId,
+          savedOptionsId,
           originalOptions.get(credentialSetting),
           MSTEAMS_APP_NAME.equals(appName));
     }
     saveConfigOptionsForAppsWithMultipleOptionSet(
         user, optionsId, appName, originalOptions, existingAlias);
+    return savedOptionsId;
   }
 
   private void saveConfigSetCredential(

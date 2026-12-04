@@ -21,7 +21,6 @@ import com.researchspace.analytics.service.AnalyticsManager;
 import com.researchspace.api.v1.model.NewOAuthTokenResponse;
 import com.researchspace.core.util.MediaUtils;
 import com.researchspace.core.util.RequestUtil;
-import com.researchspace.core.util.ResponseUtil;
 import com.researchspace.core.util.imageutils.ImageUtils;
 import com.researchspace.core.util.jsonserialisers.ISO8601DateTimeDeserialiser;
 import com.researchspace.core.util.jsonserialisers.ISO8601DateTimeSerialiser;
@@ -217,13 +216,10 @@ public class UserProfileController extends BaseController {
       }
     }
 
+    if (!isProfileViewableBy(sessionUser, user)) {
+      throw new RecordAccessDeniedException(getResourceNotFoundMessage("User", userId));
+    }
     if (properties.isProfileHidingEnabled()) {
-      if (user.isPrivateProfile()) {
-        userManager.populateConnectedUserSet(sessionUser);
-        if (!sessionUser.isConnectedToUser(user)) {
-          throw new RecordAccessDeniedException(getResourceNotFoundMessage("User", userId));
-        }
-      }
       userManager.populateConnectedGroupSet(sessionUser);
     }
 
@@ -643,24 +639,42 @@ public class UserProfileController extends BaseController {
   /** Get the profile image */
   @GetMapping("/profileImage/{profileId}/{pictureId}")
   public ResponseEntity<byte[]> getProfileThumbnail(
-      @PathVariable("profileId") Long profileId, @PathVariable("pictureId") Long pictureId)
+      @PathVariable("profileId") Long profileId,
+      @PathVariable("pictureId") Long pictureId,
+      Principal principal)
       throws IOException {
 
     UserProfile userProfile = userProfileManager.getUserProfile(profileId);
+    User sessionUser =
+        principal == null ? null : userManager.getUserByUsername(principal.getName(), true);
+    if (userProfile == null || !isProfileViewableBy(sessionUser, userProfile.getOwner())) {
+      return profileImageNotFound();
+    }
     ImageBlob profilePicture = userProfile.getProfilePicture();
-    byte[] pictureBytes = null;
-    // ensure that pictureId provided is a profile picture and not some other db image
-    if (profilePicture != null && profilePicture.getId().equals(pictureId)) {
+    byte[] pictureBytes;
+    if (pictureId.equals(-1L)) {
+      pictureBytes = getDefaultImageBytes();
+    } else if (profilePicture != null && profilePicture.getId().equals(pictureId)) {
       pictureBytes = profilePicture.getData();
     } else {
-      pictureBytes = getDefaultImageBytes();
+      return profileImageNotFound();
     }
 
     final HttpHeaders headers = new HttpHeaders();
     ResponseHeaders.setContentTypeAndPreventSniffing(headers, MediaType.IMAGE_PNG);
-    setCacheTimeInBrowser(ResponseUtil.YEAR, null, headers);
+    setPrivateNoStore(headers);
 
     return new ResponseEntity<>(pictureBytes, headers, HttpStatus.OK);
+  }
+
+  private ResponseEntity<byte[]> profileImageNotFound() {
+    HttpHeaders headers = new HttpHeaders();
+    setPrivateNoStore(headers);
+    return new ResponseEntity<>(null, headers, HttpStatus.NOT_FOUND);
+  }
+
+  private void setPrivateNoStore(HttpHeaders headers) {
+    headers.set(HttpHeaders.CACHE_CONTROL, "private, no-store");
   }
 
   private byte[] getDefaultImageBytes() throws IOException {
@@ -941,12 +955,9 @@ public class UserProfileController extends BaseController {
   public AjaxReturnObject<MiniProfile> miniprofile(@PathVariable(name = "userId") Long userId) {
     User sessionUser = userManager.getAuthenticatedUserInSession();
     User profileUser = userManager.getUser(userId + "");
-    if (properties.isProfileHidingEnabled() && profileUser.isPrivateProfile()) {
-      userManager.populateConnectedUserSet(sessionUser);
-      if (!sessionUser.isConnectedToUser(profileUser)) {
-        String errorMsg = getResourceNotFoundMessage("User", userId);
-        return new AjaxReturnObject<>(null, ErrorList.of(errorMsg));
-      }
+    if (!isProfileViewableBy(sessionUser, profileUser)) {
+      String errorMsg = getResourceNotFoundMessage("User", userId);
+      return new AjaxReturnObject<>(null, ErrorList.of(errorMsg));
     }
 
     List<GroupInfo> groups =
@@ -1032,7 +1043,9 @@ public class UserProfileController extends BaseController {
 
   private boolean isAccountEventsViewable(User sessionUser, User toQuery) {
     return sessionUser.equals(toQuery)
-        || sessionUser.hasAdminRole()
+        || sessionUser.hasSysadminRole()
+        || (sessionUser.hasRole(Role.ADMIN_ROLE)
+            && userManager.isUserInAdminsCommunity(sessionUser, toQuery.getUsername()))
         || sessionUser.getAllGroupMembers().contains(toQuery);
   }
 
@@ -1079,6 +1092,10 @@ public class UserProfileController extends BaseController {
       @PathVariable("userId") Long userId) {
     User profileUser = userManager.get(userId);
     User subject = userManager.getAuthenticatedUserInSession();
+    if (!isProfileViewableBy(subject, profileUser)) {
+      String errorMsg = getResourceNotFoundMessage("User", userId);
+      return new AjaxReturnObject<>(null, ErrorList.of(errorMsg));
+    }
     List<UserGroupInfo> rc = new ArrayList<>();
 
     boolean hasAnyPrivateGroups =
@@ -1101,6 +1118,20 @@ public class UserProfileController extends BaseController {
 
   private boolean isPrivateGroupProfile(Group grp) {
     return grp.isPrivateProfile() && properties.isProfileHidingEnabled();
+  }
+
+  private boolean isProfileViewableBy(User subject, User profileUser) {
+    if (!properties.isProfileHidingEnabled() || !profileUser.isPrivateProfile()) {
+      return true;
+    }
+    if (subject == null) {
+      return false;
+    }
+    if (subject.equals(profileUser)) {
+      return true;
+    }
+    userManager.populateConnectedUserSet(subject);
+    return subject.isConnectedToUser(profileUser);
   }
 
   @Data

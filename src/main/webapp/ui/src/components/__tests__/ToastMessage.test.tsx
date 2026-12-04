@@ -1,6 +1,6 @@
 import { act, render, screen } from "@testing-library/react";
 import { describe, expect, test } from "vitest";
-import Snackbars from "../ToastMessage";
+import Snackbars, { MySnackbarContentWrapper } from "../ToastMessage";
 import { bufferPreMountToast } from "../toastMessageBuffer";
 
 const dispatchToast = (message: string) => {
@@ -27,5 +27,24 @@ describe("Snackbars", () => {
     render(<Snackbars />);
     expect(await screen.findByText("pre-mount toast 1")).toBeInTheDocument();
     expect(screen.getByText("pre-mount toast 2")).toBeInTheDocument();
+  });
+
+  test("renders markup in ordinary toast strings as literal text", async () => {
+    render(<Snackbars />);
+    act(() => {
+      dispatchToast('<img src=x onerror="alert(1)">');
+    });
+
+    expect(await screen.findByText('<img src=x onerror="alert(1)">')).toBeInTheDocument();
+    expect(document.querySelector("img")).not.toBeInTheDocument();
+  });
+
+  test("supports intentional formatting as a React node", () => {
+    const formattedMessage = "Formatted safely";
+    render(
+      <MySnackbarContentWrapper message={<strong>{formattedMessage}</strong>} onClose={() => {}} variant="notice" />,
+    );
+
+    expect(screen.getByText(formattedMessage).tagName).toBe("STRONG");
   });
 });

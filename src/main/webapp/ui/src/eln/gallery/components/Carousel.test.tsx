@@ -5,7 +5,7 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import MockAdapter from "axios-mock-adapter";
 import axios from "@/common/axios";
-import { SimpleCarousel } from "./Carousel.story";
+import { RefreshableCarousel, SimpleCarousel } from "./Carousel.story";
 
 const mockAxios = new MockAdapter(axios);
 
@@ -23,16 +23,16 @@ beforeEach(() => {
   mockAxios.onAny().reply(200, {});
 });
 
-async function waitForPreviewImages() {
+async function waitForPreviewImage() {
   await waitFor(() => {
-    expect(screen.getAllByRole("img", { name: "gallery:carousel.previewAlt", hidden: true })).toHaveLength(8);
+    expect(screen.getAllByRole("img", { name: "gallery:carousel.previewAlt" })).toHaveLength(1);
   });
 }
 
 describe("Carousel", () => {
   test("Should have no axe violations", async () => {
     const { baseElement } = render(<SimpleCarousel />);
-    await waitForPreviewImages();
+    await waitForPreviewImage();
 
     /*
      * The original Playwright spec filtered out the `landmark-one-main`,
@@ -47,7 +47,7 @@ describe("Carousel", () => {
   test("Should show an indicator of progress through listing.", async () => {
     const user = userEvent.setup();
     render(<SimpleCarousel />);
-    await waitForPreviewImages();
+    await waitForPreviewImage();
 
     expect(screen.getByRole("status", { name: "gallery:carousel.currentFileIndex" })).toHaveTextContent("1 / 8");
 
@@ -59,11 +59,39 @@ describe("Carousel", () => {
   test("Moving to a different file resets the zoom level", async () => {
     const user = userEvent.setup();
     render(<SimpleCarousel />);
-    await waitForPreviewImages();
+    await waitForPreviewImage();
 
     await user.click(screen.getByRole("button", { name: "common:actions.zoomIn" }));
     await user.click(screen.getByRole("button", { name: "gallery:carousel.next" }));
 
     expect(screen.getByRole("button", { name: "common:actions.resetZoom" })).toBeDisabled();
+  });
+
+  test("Only downloads previews for files as they become visible", async () => {
+    const user = userEvent.setup();
+    render(<SimpleCarousel />);
+
+    await waitFor(() => {
+      expect(mockAxios.history.get.filter(({ url }) => /\/api\/v1\/files\/\d+\/file/.test(url ?? ""))).toHaveLength(1);
+    });
+
+    await user.click(screen.getByRole("button", { name: "gallery:carousel.next" }));
+
+    await waitFor(() => {
+      expect(mockAxios.history.get.filter(({ url }) => /\/api\/v1\/files\/\d+\/file/.test(url ?? ""))).toHaveLength(2);
+    });
+  });
+
+  test("Reloads the visible preview when a refreshed listing replaces the file", async () => {
+    const user = userEvent.setup();
+    render(<RefreshableCarousel />);
+
+    await waitFor(() => {
+      expect(mockAxios.history.get.filter(({ url }) => /\/api\/v1\/files\/\d+\/file/.test(url ?? ""))).toHaveLength(1);
+    });
+    await user.click(screen.getByRole("button", { name: "Refresh listing" }));
+    await waitFor(() => {
+      expect(mockAxios.history.get.filter(({ url }) => /\/api\/v1\/files\/\d+\/file/.test(url ?? ""))).toHaveLength(2);
+    });
   });
 });

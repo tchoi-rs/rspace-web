@@ -88,7 +88,7 @@ class S3SidecarFileServiceTest {
     filesystem.setClientType(NfsClientType.S3);
     NfsFileStore filestore = new NfsFileStore();
     filestore.setFileSystem(filesystem);
-    when(nfsManager.getNfsFileStore(1L)).thenReturn(filestore);
+    when(nfsManager.getNfsFileStoreForUser(1L, user)).thenReturn(filestore);
     when(s3UtilitiesFactory.createS3UtilitiesForNfsConnector(filesystem)).thenReturn(s3Utilities);
     when(s3Utilities.getBucketName()).thenReturn("lrz-rs-experiments");
     when(propertyHolder.getCustomerName()).thenReturn("Leibniz Supercomputing Centre");
@@ -122,18 +122,16 @@ class S3SidecarFileServiceTest {
   }
 
   @Test
-  void namesReadableDocumentsLinkingTheFolderOrItsFilesSkippingPrivateOnes() throws Exception {
+  void namesReadableDocumentsLinkingTheFolderOrItsFiles() throws Exception {
     when(s3Utilities.listFolderContents("XRD-Experiments"))
         .thenReturn(
             List.of(
                 file("xrd_run_041.dat", 2202009L, "\"b2c3\"", "STANDARD"),
                 new S3FolderContentItem("nested", true, null, null)));
     when(propertyHolder.getServerUrl()).thenReturn("https://rspace.example.com");
-    RecordInformation privateDoc = new RecordInformation();
-    privateDoc.setOwnerFullName("Grace Hopper");
     when(nfsFieldLinkManager.getLinkedDocuments(
             filesystem, List.of("XRD-Experiments", "XRD-Experiments/xrd_run_041.dat"), user))
-        .thenReturn(List.of(readableDoc(11L), readableDoc(12L), privateDoc));
+        .thenReturn(List.of(readableDoc(11L), readableDoc(12L)));
 
     JsonNode related =
         yaml.readTree(service.preview(1L, "XRD-Experiments", user).getContent())
@@ -195,10 +193,8 @@ class S3SidecarFileServiceTest {
   void rootFolderAsksForTheEmptyPathAndItsFiles() throws Exception {
     when(s3Utilities.listFolderContents(""))
         .thenReturn(List.of(file("top.dat", 10L, "\"e\"", "STANDARD")));
-    RecordInformation privateDoc = new RecordInformation();
-    privateDoc.setOwnerFullName("Grace Hopper");
     when(nfsFieldLinkManager.getLinkedDocuments(filesystem, List.of("", "top.dat"), user))
-        .thenReturn(List.of(privateDoc));
+        .thenReturn(List.of());
 
     GeneratedSidecarFile result = service.preview(1L, "", user);
 
@@ -305,10 +301,21 @@ class S3SidecarFileServiceTest {
     sftp.setClientType(NfsClientType.SFTP);
     NfsFileStore store = new NfsFileStore();
     store.setFileSystem(sftp);
-    when(nfsManager.getNfsFileStore(2L)).thenReturn(store);
+    when(nfsManager.getNfsFileStoreForUser(2L, user)).thenReturn(store);
 
     assertThrows(NotFoundException.class, () -> service.preview(2L, "folder", user));
     assertThrows(NotFoundException.class, () -> service.save(2L, "folder", user));
+  }
+
+  @Test
+  void nonOwnerCannotPreviewOrOverwriteAnotherUsersSidecar() {
+    when(nfsManager.getNfsFileStoreForUser(1L, user)).thenReturn(null);
+
+    assertThrows(NotFoundException.class, () -> service.preview(1L, "folder", user));
+    assertThrows(NotFoundException.class, () -> service.save(1L, "folder", user));
+
+    verify(s3UtilitiesFactory, never()).createS3UtilitiesForNfsConnector(any());
+    verify(auditService, never()).notify(any());
   }
 
   @Test

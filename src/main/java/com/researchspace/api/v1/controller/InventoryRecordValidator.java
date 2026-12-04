@@ -9,7 +9,6 @@ import com.researchspace.core.util.ListFormatUtils;
 import com.researchspace.model.inventory.Container;
 import com.researchspace.model.inventory.InventoryRecord;
 import com.researchspace.model.record.BaseRecord;
-import com.researchspace.model.record.EditInfo;
 import com.researchspace.model.units.RSUnitDef;
 import com.researchspace.service.inventory.ApiExtraFieldsHelper;
 import com.researchspace.webapp.controller.RSpaceTag;
@@ -18,6 +17,7 @@ import java.math.BigDecimal;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
+import java.util.stream.Collectors;
 import org.apache.commons.collections.CollectionUtils;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -93,17 +93,27 @@ abstract class InventoryRecordValidator {
   }
 
   void validateTags(List<ApiTagInfo> tags, Errors errors) {
-    tags.stream()
+    if (tags == null) {
+      return;
+    }
+    List<ApiTagInfo> nonNullTags = tags.stream().filter(Objects::nonNull).toList();
+    nonNullTags.stream()
         // A null element ("tags": [null]) is already a bean-validation error at binding, but the
         // controllers accept a BindingResult so this validator still runs; dereferencing the
         // element would turn that reported 400 into a 500.
-        .filter(Objects::nonNull)
         .forEach(
             tag -> {
-              validateTooLong("tags", tag.getValue(), EditInfo.DESCRIPTION_LENGTH, errors);
+              validateTooLong(
+                  "tags", tag.getValue(), ApiInventoryRecordInfo.MAX_TAG_VALUE_LENGTH, errors);
               ValidationUtils.invokeValidator(
                   new TagValidator(), new RSpaceTag(tag.getValue()), errors);
             });
+    String combinedValues =
+        nonNullTags.stream()
+            .map(ApiTagInfo::getValue)
+            .filter(Objects::nonNull)
+            .collect(Collectors.joining(","));
+    validateTooLong("tags", combinedValues, ApiInventoryRecordInfo.MAX_TAG_VALUES_LENGTH, errors);
   }
 
   void validateDescriptionTooLong(String value, Errors errors) {

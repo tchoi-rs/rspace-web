@@ -24,6 +24,7 @@ import com.researchspace.service.SystemPropertyName;
 import com.researchspace.service.SystemPropertyPermissionManager;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import org.apache.shiro.authz.AuthorizationException;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -344,6 +345,19 @@ public class CommunityAdminController extends BaseController {
       @RequestParam(value = "communityId", required = true) Long communityId) {
     User subject = userManager.getAuthenticatedUserInSession();
     assertUserCanEditCommunity(subject, communityService.get(communityId));
+
+    if (SystemPropertyName.GROUP_AUTOSHARING_AVAILABLE.getPropertyName().equals(propertyName)) {
+      if (newValue == null || newValue.isBlank()) {
+        return new AjaxReturnObject<>(
+            null, ErrorList.of(getText("community.settings.errors.invalidValue")));
+      }
+      try {
+        newValue = HierarchicalPermission.valueOf(newValue.toUpperCase(Locale.ROOT)).name();
+      } catch (IllegalArgumentException e) {
+        return new AjaxReturnObject<>(
+            null, ErrorList.of(getText("community.settings.errors.invalidValue")));
+      }
+    }
 
     SystemPropertyValue systemPropertyValueBySysAdmin =
         systemPropertyManager.findByName(valueOfPropertyName(propertyName));

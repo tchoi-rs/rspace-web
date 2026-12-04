@@ -157,6 +157,27 @@ public class SubSamplesApiControllerMVCIT extends API_MVC_InventoryTestBase {
   }
 
   @Test
+  public void createMoreSubSamplesEnforcesMaximumCount() throws Exception {
+    User anyUser = createInitAndLoginAnyUser();
+    String apiKey = createNewApiKeyForUser(anyUser);
+    ApiSampleInfo basicSample = createBasicSampleForUser(anyUser);
+
+    String tooMany = "{ \"sampleId\" : " + basicSample.getId() + ", \"numSubSamples\": 101 }";
+    MvcResult errorResult =
+        mockMvc
+            .perform(createBuilderForPostWithJSONBody(apiKey, "/subSamples", anyUser, tooMany))
+            .andExpect(status().is4xxClientError())
+            .andReturn();
+    ApiError error = getErrorFromJsonResponseBody(errorResult, ApiError.class);
+    assertApiErrorContainsMessage(error, "numSubSamples: must be less than or equal to 100");
+
+    String maximum = "{ \"sampleId\" : " + basicSample.getId() + ", \"numSubSamples\": 100 }";
+    mockMvc
+        .perform(createBuilderForPostWithJSONBody(apiKey, "/subSamples", anyUser, maximum))
+        .andExpect(status().is2xxSuccessful());
+  }
+
+  @Test
   public void saveSubsampleImage() throws Exception {
     User anyUser = createInitAndLoginAnyUser();
     String apiKey = createNewApiKeyForUser(anyUser);

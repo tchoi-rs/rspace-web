@@ -75,7 +75,7 @@ function Galaxy({ integrationState, update }: GalaxyArgs): React.ReactNode {
                   )}
                   {authenticatedServers.map((server) => (
                     <form
-                      key={server.alias}
+                      key={server.optionsId}
                       onSubmit={(event) => {
                         event.preventDefault();
                         if (server.saving) return;
@@ -143,8 +143,11 @@ function Galaxy({ integrationState, update }: GalaxyArgs): React.ReactNode {
                               .then(() => {
                                 runInAction(() => {
                                   const indexOfRemovedServer = authenticatedServers.findIndex(
-                                    (s) => s.alias === server.alias,
+                                    (s) => s.optionsId === server.optionsId,
                                   );
+                                  if (indexOfRemovedServer === -1) {
+                                    throw new Error("Delete completed but cannot show results.");
+                                  }
                                   authenticatedServers.splice(indexOfRemovedServer, 1);
                                 });
                                 addAlert(
@@ -196,13 +199,10 @@ function Galaxy({ integrationState, update }: GalaxyArgs): React.ReactNode {
                           GALAXY_URL: url,
                           GALAXY_APIKEY: "",
                         })
-                          .then((newConfigs) => {
+                          .then(({ state: newConfigs, savedOptionsId }) => {
                             setAddMenuAnchorEl(null);
-                            const optionIdsOfExistingServers = new Set(
-                              authenticatedServers.map(({ optionsId }) => optionsId),
-                            );
                             const newServer = newConfigs.credentials.authenticatedServers.find(
-                              ({ optionsId }) => !optionIdsOfExistingServers.has(optionsId),
+                              ({ optionsId }) => optionsId === savedOptionsId,
                             );
                             if (!newServer) throw new Error("Save completed but cannot show results.");
                             runInAction(() => {

@@ -29,6 +29,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -41,6 +42,8 @@ import org.springframework.web.bind.annotation.ResponseBody;
 @Controller
 @RequestMapping("/dashboard")
 public class DashboardController extends BaseController {
+
+  private static final int MAX_MESSAGE_LENGTH = 2000;
 
   @Autowired private SystemPropertyPermissionManager systemPropertyPermissionManager;
   private @Autowired RSpaceRequestManager reqStatusUpdateMgr;
@@ -148,17 +151,23 @@ public class DashboardController extends BaseController {
    */
   @PostMapping("/ajax/messageStatus")
   @ResponseBody
-  public AjaxReturnObject<String> updateMessageStatus(
+  public ResponseEntity<AjaxReturnObject<String>> updateMessageStatus(
       Principal principal,
       @RequestParam("messageOrRequestId") Long messageOrRequestId,
       @RequestParam("status") String status,
       @RequestParam(value = "optionalMessage", required = false) String optionalMessage) {
+    if (optionalMessage != null && optionalMessage.length() > MAX_MESSAGE_LENGTH) {
+      return ResponseEntity.badRequest()
+          .body(
+              new AjaxReturnObject<>(
+                  null, ErrorList.of(getText("dashboard.errors.messageTooLong"))));
+    }
     reqStatusUpdateMgr.updateStatus(
         principal.getName(),
         CommunicationStatus.valueOf(status),
         messageOrRequestId,
         optionalMessage);
-    return new AjaxReturnObject<>("Success", null);
+    return ResponseEntity.ok(new AjaxReturnObject<>("Success", null));
   }
 
   @GetMapping("/updateMessageStatus")
@@ -195,18 +204,24 @@ public class DashboardController extends BaseController {
    */
   @PostMapping("/ajax/messageReply")
   @ResponseBody
-  public AjaxReturnObject<String> replyToMessage(
+  public ResponseEntity<AjaxReturnObject<String>> replyToMessage(
       Principal principal,
       @RequestParam("messageOrRequestId") Long messageOrRequestId,
       @RequestParam(value = "message") String message) {
+    if (message.length() > MAX_MESSAGE_LENGTH) {
+      return ResponseEntity.badRequest()
+          .body(
+              new AjaxReturnObject<>(
+                  null, ErrorList.of(getText("dashboard.errors.messageTooLong"))));
+    }
     try {
       reqStatusUpdateMgr.replyToMessage(principal.getName(), messageOrRequestId, message);
     } catch (Exception e) {
       log.error("Error replying to message: " + e.getMessage());
       ErrorList el = ErrorList.of(getText("dashboard.errors.replySaveFailed"));
-      return new AjaxReturnObject<>(null, el);
+      return ResponseEntity.ok(new AjaxReturnObject<>(null, el));
     }
-    return new AjaxReturnObject<>("Success", null);
+    return ResponseEntity.ok(new AjaxReturnObject<>("Success", null));
   }
 
   /**

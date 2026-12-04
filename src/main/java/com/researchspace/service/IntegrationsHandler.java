@@ -86,9 +86,10 @@ public interface IntegrationsHandler {
    * @param trustedOrigin some App options should be only updated from trusted sources, not by data
    *     provided by user
    * @param user
+   * @return the ID created or updated by this transaction
    */
   @IgnoreInServiceLoggerAspct(ignoreAllRequestParams = true)
-  void saveAppOptions(
+  Long saveAppOptions(
       Long optionsId,
       Map<String, String> options,
       String appName,

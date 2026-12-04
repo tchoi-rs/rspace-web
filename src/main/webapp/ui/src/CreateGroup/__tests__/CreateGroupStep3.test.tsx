@@ -1,10 +1,36 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { silenceConsole } from "@/__tests__/helpers/silenceConsole";
 import CreateGroupStep3 from "../CreateGroupStep3";
 
+const { mockGet } = vi.hoisted(() => ({
+  mockGet: vi.fn(),
+}));
+
+vi.mock("@/common/axios", () => ({
+  default: { get: mockGet },
+}));
+
+beforeEach(() => {
+  mockGet.mockReset();
+  mockGet.mockResolvedValue({ data: { data: [] } });
+});
+
 afterEach(() => vi.unstubAllGlobals());
+
+test("passes user searches through Axios query parameters", async () => {
+  vi.stubGlobal("$", (selector: string) => document.querySelectorAll(selector));
+  const component = new CreateGroupStep3({});
+  component.displayExistingUsers = vi.fn();
+
+  component.getCurrentUsers("person+lab?@example.com");
+
+  expect(mockGet).toHaveBeenCalledWith("/cloud/ajax/searchPublicUserInfoList", {
+    params: { term: "person+lab?@example.com" },
+  });
+  await waitFor(() => expect(component.displayExistingUsers).toHaveBeenCalledWith([]));
+});
 
 test("keeps invitations unique across repeated entry, case variants and both panels", async () => {
   const user = userEvent.setup();
@@ -21,10 +47,15 @@ test("keeps invitations unique across repeated entry, case variants and both pan
       />,
     );
     const input = screen.getByRole("textbox");
-    await user.type(input, "invite@example.com{Enter}");
-    await user.type(input, "invite@example.com{Enter}");
-    await user.type(input, "INVITE@example.com{Enter}");
-    await user.type(input, "member@example.com{Enter}");
+    const invite = async (email: string) => {
+      await user.click(input);
+      await user.paste(email);
+      await user.keyboard("{Enter}");
+    };
+    await invite("invite@example.com");
+    await invite("invite@example.com");
+    await invite("INVITE@example.com");
+    await invite("member@example.com");
 
     expect(input).toHaveValue("");
     expect(screen.getAllByRole("button", { name: "invite@example.com" })).toHaveLength(1);

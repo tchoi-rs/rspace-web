@@ -1,11 +1,11 @@
 package com.researchspace.service.impl;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -138,16 +138,12 @@ class NfsFieldLinkManagerImplTest {
   }
 
   @Test
-  void linkedDocumentsReplaceUnreadableOnesByOwnerPlaceholder() {
+  void linkedDocumentsOmitUnreadableDocumentsWithoutRevealingTheirOwner() {
     StructuredDocument readable = TestFactory.createAnySD();
     readable.setId(11L);
     readable.setOwner(user);
-    StructuredDocument hidden = TestFactory.createAnySD();
-    hidden.setId(12L);
-    User owner = TestFactory.createAnyUser("owner");
-    owner.setFirstName("Grace");
-    owner.setLastName("Hopper");
-    hidden.setOwner(owner);
+    StructuredDocument hidden = mock(StructuredDocument.class);
+    when(hidden.getId()).thenReturn(12L);
     when(nfsDao.getNfsFileStore(1L)).thenReturn(store);
     when(nfsDao.getDocumentsLinkingTo(1L, List.of("data/x.dat")))
         .thenReturn(List.of(readable, hidden));
@@ -156,11 +152,11 @@ class NfsFieldLinkManagerImplTest {
 
     List<RecordInformation> result = manager.getLinkedDocuments(1L, "/x.dat/", user);
 
-    assertEquals(2, result.size());
+    assertEquals(1, result.size());
     assertEquals("SD11", result.get(0).getOid().getIdString());
-    assertNull(result.get(1).getId());
-    assertNull(result.get(1).getOid());
-    assertEquals("Grace Hopper", result.get(1).getOwnerFullName());
+    verify(permUtils).isPermitted(readable, PermissionType.READ, user);
+    verify(permUtils).isPermitted(hidden, PermissionType.READ, user);
+    verify(hidden, never()).toRecordInfo();
   }
 
   @Test

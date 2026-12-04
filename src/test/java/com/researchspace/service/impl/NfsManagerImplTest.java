@@ -195,6 +195,25 @@ public class NfsManagerImplTest {
   }
 
   @Test
+  void getNfsFileStoreForUser_returnsOnlyActiveHandleOwnedByUser() {
+    testUser.setId(1L);
+    NfsFileStore fileStore = new NfsFileStore();
+    fileStore.setId(42L);
+    fileStore.setUser(testUser);
+    when(nfsDao.getNfsFileStore(42L)).thenReturn(fileStore);
+
+    assertEquals(fileStore, nfsManager.getNfsFileStoreForUser(42L, testUser));
+    assertNull(nfsManager.getNfsFileStoreForUser(42L, new User("otherUser")));
+    User sameNameDifferentId = new User("testUser");
+    sameNameDifferentId.setId(2L);
+    assertNull(nfsManager.getNfsFileStoreForUser(42L, sameNameDifferentId));
+
+    fileStore.setDeleted(true);
+    assertNull(nfsManager.getNfsFileStoreForUser(42L, testUser));
+    assertNull(nfsManager.getNfsFileStoreForUser(42L, null));
+  }
+
+  @Test
   public void s3FileSystem_returnsUsernameOnSubsequentCalls() {
     S3Utilities s3Utilities = mock(S3Utilities.class);
     S3NfsClient s3Client = new S3NfsClient(null, s3Utilities);

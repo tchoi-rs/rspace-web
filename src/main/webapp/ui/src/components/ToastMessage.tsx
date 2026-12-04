@@ -17,7 +17,7 @@ type ToastVariant = "success" | "warning" | "error" | "notice";
 
 type ToastConfig = {
   id: number | string;
-  message: string;
+  message: React.ReactNode;
   variant: ToastVariant;
   duration: number;
   callback?: () => void;
@@ -42,7 +42,7 @@ type CloseHandler = (event?: React.SyntheticEvent<unknown> | Event, reason?: Sna
 let nextToastId = 0;
 
 type MySnackbarContentWrapperProps = {
-  message: string;
+  message: React.ReactNode;
   onClose: CloseHandler;
   variant: ToastVariant;
 };
@@ -161,7 +161,7 @@ const variantIcon: Record<ToastVariant, typeof CheckCircleIcon> = {
   notice: InfoIcon,
 };
 
-const MySnackbarContentWrapper = forwardRef<HTMLDivElement, MySnackbarContentWrapperProps>(
+export const MySnackbarContentWrapper = forwardRef<HTMLDivElement, MySnackbarContentWrapperProps>(
   ({ message, onClose, variant }, ref) => {
     const { t } = useTranslation("common");
     const theme = useTheme();
@@ -189,7 +189,7 @@ const MySnackbarContentWrapper = forwardRef<HTMLDivElement, MySnackbarContentWra
                 mr: 1,
               }}
             />
-            <div dangerouslySetInnerHTML={{ __html: message }} />
+            <div>{message}</div>
           </Box>
         }
         action={[

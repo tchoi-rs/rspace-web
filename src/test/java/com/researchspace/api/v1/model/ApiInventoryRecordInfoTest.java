@@ -3,6 +3,7 @@ package com.researchspace.api.v1.model;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -10,6 +11,7 @@ import static org.mockito.Mockito.when;
 import com.researchspace.api.v1.model.ApiInventoryRecordInfo.ApiInventoryRecordPermittedAction;
 import com.researchspace.model.FileProperty;
 import java.util.List;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.web.util.UriComponentsBuilder;
@@ -73,6 +75,28 @@ public class ApiInventoryRecordInfoTest {
     testee.setApiTagInfo(tagPlusMeta);
     forDB = testee.getDBStringFromTags();
     assertEquals(tagPlusMeta, forDB);
+  }
+
+  @Test
+  public void canonicalTagValuesEnforceIndividualAndAggregateDatabaseBoundaries() {
+    testee.setTags(
+        Stream.concat(
+                Stream.generate(() -> tag("x".repeat(200))).limit(39),
+                Stream.of(tag("x".repeat(161))))
+            .toList());
+    assertEquals(8000, testee.getDBStringFromTagValues().length());
+
+    testee.getTags().get(39).setValue("x".repeat(162));
+    assertThrows(IllegalArgumentException.class, testee::getDBStringFromTagValues);
+
+    testee.setTags(List.of(tag("x".repeat(201))));
+    assertThrows(IllegalArgumentException.class, testee::getDBStringFromTagValues);
+  }
+
+  private ApiTagInfo tag(String value) {
+    ApiTagInfo tag = new ApiTagInfo();
+    tag.setValue(value);
+    return tag;
   }
 
   @Test

@@ -398,6 +398,21 @@ public class UserProfileControllerTest {
   }
 
   @Test
+  public void getUserGroupInfoDoesNotReturnGroupsForHiddenPrivateProfile() {
+    anyUser.setPrivateProfile(true);
+    sessionUser.setConnectedUsers(Collections.emptySet());
+    when(usrMgr.get(2L)).thenReturn(anyUser);
+    when(usrMgr.getAuthenticatedUserInSession()).thenReturn(sessionUser);
+    when(properties.isProfileHidingEnabled()).thenReturn(true);
+    when(usrMgr.populateConnectedUserSet(sessionUser)).thenReturn(Collections.emptySet());
+
+    AjaxReturnObject<List<UserGroupInfo>> result = userProfileController.getUserGroupInfo(2L);
+
+    assertNull(result.getData());
+    assertNotNull(result.getError());
+  }
+
+  @Test
   public void getAccountEvents() throws IOException {
     User pi = TestFactory.createAnyUserWithRole("pi", Role.PI_ROLE.getName());
     Group g1 = TestFactory.createAnyGroup(pi, anyUser);
@@ -423,6 +438,16 @@ public class UserProfileControllerTest {
     // random user can't see
     when(usrMgr.getAuthenticatedUserInSession()).thenReturn(sessionUser);
     assertAccountEventsVisible(anyUser, false);
+
+    // community admins can see only users in a community they administer
+    User communityAdmin =
+        TestFactory.createAnyUserWithRole("communityAdmin", Role.ADMIN_ROLE.getName());
+    when(usrMgr.getAuthenticatedUserInSession()).thenReturn(communityAdmin);
+    when(usrMgr.isUserInAdminsCommunity(communityAdmin, anyUser.getUsername())).thenReturn(false);
+    assertAccountEventsVisible(anyUser, false);
+
+    when(usrMgr.isUserInAdminsCommunity(communityAdmin, anyUser.getUsername())).thenReturn(true);
+    assertAccountEventsVisible(anyUser, true);
   }
 
   private void assertAccountEventsVisible(User queryUser, boolean expected) {

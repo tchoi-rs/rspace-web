@@ -26,3 +26,21 @@ test.each([10, 25])("filtering an empty container keeps the positive page size %
   expect(fetcher.results).toEqual([]);
   expect(fetcher.error).toBe("");
 });
+
+test("successive filters keep using the original cached page size", async () => {
+  const requests: URLSearchParams[] = [];
+  server.use(
+    http.get("*/api/inventory/v1/search", ({ request }) => {
+      requests.push(new URL(request.url).searchParams);
+      return HttpResponse.json({ records: [{ globalId: "IC1" }, { globalId: "IC2" }], totalHits: 2 });
+    }),
+  );
+  const record = { populateFromJson: vi.fn(), toggleSelected: vi.fn() };
+  const factory = mockFactory({ newRecord: () => record as never });
+  const fetcher = new CacheFetcher(factory, { pageSize: 25 });
+
+  await fetcher.performInitialSearch({ query: "first" });
+  await fetcher.performInitialSearch({ query: "second" });
+
+  expect(requests.map((request) => request.get("pageSize"))).toEqual(["25", "25"]);
+});

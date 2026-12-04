@@ -5,7 +5,8 @@
     },
     "errors": {
       "invalidSession": "No valid session",
-      "replySaveFailed": "Could not save message reply, this has been logged"
+      "replySaveFailed": "Could not save message reply, this has been logged",
+      "messageTooLong": "Message must be 2,000 characters or fewer"
     },
     "message": {
       "completionDateLabel": "Completion Date?",

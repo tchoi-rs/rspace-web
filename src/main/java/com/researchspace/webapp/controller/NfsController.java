@@ -14,6 +14,7 @@ import com.researchspace.netfiles.NfsFileDetails;
 import com.researchspace.netfiles.NfsTarget;
 import com.researchspace.netfiles.NfsViewProperty;
 import com.researchspace.service.FilestoreAclChecker;
+import com.researchspace.service.NfsFieldLinkManager;
 import com.researchspace.service.NfsFileHandler;
 import com.researchspace.service.NfsManager;
 import com.researchspace.service.UserKeyManager;
@@ -46,8 +47,10 @@ import org.springframework.web.bind.annotation.ResponseBody;
 import org.springframework.web.servlet.ModelAndView;
 
 /**
- * Controller serving the filestore login dialog and handling per-link filestore actions (current
- * path lookup and single-file download) triggered from filestore links inside documents/notebooks.
+ * Controller serving the filestore login dialog and handling legacy filestore actions. The legacy
+ * link requests carry the filestore ID and relative path. Saved filestore handles are restricted to
+ * their owner unless that exact path is indexed in a document the caller can read. Filesystem ACLs
+ * and the caller's own remote login are checked after that RSpace authorization.
  */
 @DeploymentProperty(DeploymentPropertyType.NET_FILE_STORES_ENABLED)
 @Controller
@@ -71,6 +74,13 @@ public class NfsController extends BaseController {
   @Autowired private UserKeyManager userKeyManager;
 
   @Autowired @Setter private FilestoreAclChecker aclChecker;
+
+  private NfsFieldLinkManager nfsFieldLinkManager;
+
+  @Autowired
+  public NfsController(NfsFieldLinkManager nfsFieldLinkManager) {
+    this.nfsFieldLinkManager = nfsFieldLinkManager;
+  }
 
   /**
    * @return a view of login dialog for file system
@@ -220,11 +230,7 @@ public class NfsController extends BaseController {
     String path = namePathArray[1];
     NfsTarget nfsTarget = new NfsTarget(path, nfsId);
 
-    NfsFileStore fileStore = nfsManager.getNfsFileStore(fileStoreId);
-    if (fileStore == null) {
-      throw new IllegalArgumentException(
-          getText("netFileStores.errors.fileStoreNotFound", new Object[] {fileStoreId}));
-    }
+    NfsFileStore fileStore = getFileStoreForUserOrReadableDocumentLink(fileStoreId, path, user);
     aclChecker.assertCanRead(user, fileStore.getFileSystem());
 
     Long fileSystemId = fileStore.getFileSystem().getId();
@@ -269,11 +275,8 @@ public class NfsController extends BaseController {
     Long fileStoreId = Long.valueOf(namePathArray[0]);
     String relativePath = namePathArray[1];
 
-    NfsFileStore fileStore = nfsManager.getNfsFileStore(fileStoreId);
-    if (fileStore == null) {
-      throw new IllegalArgumentException(
-          getText("netFileStores.errors.fileStoreNotFound", new Object[] {fileStoreId}));
-    }
+    NfsFileStore fileStore =
+        getFileStoreForUserOrReadableDocumentLink(fileStoreId, relativePath, user);
     aclChecker.assertCanRead(user, fileStore.getFileSystem());
     if (fileStore.getFileSystem().isDisabled()) {
       return getText("netFileStores.errors.disabled");
@@ -342,10 +345,38 @@ public class NfsController extends BaseController {
   @GetMapping("/nfsFileStoreInfo")
   @ResponseBody
   public AjaxReturnObject<NfsFileStoreInfo> getNfsFileStoreInfo(
-      @RequestParam("fileStoreId") Long fileStoreId) {
-    NfsFileStore nfsFileStore = nfsManager.getNfsFileStore(fileStoreId);
+      @RequestParam("fileStoreId") Long fileStoreId,
+      @RequestParam(name = "remotePath", required = false) String remotePath,
+      Principal principal) {
+    User user = getPrincipalUser(principal);
+    NfsFileStore nfsFileStore =
+        getFileStoreForUserOrReadableDocumentLink(fileStoreId, remotePath, user);
+    aclChecker.assertCanRead(user, nfsFileStore.getFileSystem());
     NfsFileStoreInfo fileStoreInfo = new NfsFileStoreInfo(nfsFileStore);
     return new AjaxReturnObject<>(fileStoreInfo, null);
+  }
+
+  private NfsFileStore getFileStoreForUserOrReadableDocumentLink(
+      Long fileStoreId, String relativePath, User user) {
+    NfsFileStore fileStore = nfsManager.getNfsFileStoreForUser(fileStoreId, user);
+    if (fileStore != null) {
+      return fileStore;
+    }
+
+    fileStore = nfsManager.getNfsFileStore(fileStoreId);
+    if (fileStore != null
+        && !fileStore.isDeleted()
+        && StringUtils.isNotBlank(relativePath)
+        && !nfsFieldLinkManager.getLinkedDocuments(fileStoreId, relativePath, user).isEmpty()) {
+      return fileStore;
+    }
+
+    throw fileStoreNotFoundException(fileStoreId);
+  }
+
+  private IllegalArgumentException fileStoreNotFoundException(Long fileStoreId) {
+    return new IllegalArgumentException(
+        getText("netFileStores.errors.fileStoreNotFound", new Object[] {fileStoreId}));
   }
 
   /** Retrieves map of NfsClients users is logged into. */
@@ -391,5 +422,9 @@ public class NfsController extends BaseController {
 
   protected void setNfsManager(NfsManager nfsManager) {
     this.nfsManager = nfsManager;
+  }
+
+  protected void setNfsFieldLinkManager(NfsFieldLinkManager nfsFieldLinkManager) {
+    this.nfsFieldLinkManager = nfsFieldLinkManager;
   }
 }

@@ -8,12 +8,12 @@ import TextField from "@mui/material/TextField";
 import Typography from "@mui/material/Typography";
 import { observable, runInAction } from "mobx";
 import { observer, useLocalObservable } from "mobx-react-lite";
-import React, { useContext, useRef, useState } from "react";
+import React, { useContext, useState } from "react";
 import { useTranslation } from "react-i18next";
 import TransRichText from "@/modules/common/i18n/TransRichText";
 import { LOGO_COLOR } from "../../../assets/branding/dataverse";
 import DataverseIcon from "../../../assets/branding/dataverse/logo.svg";
-import SecretField, { type Secret, secretAfterSave } from "../../../components/Inputs/SecretField";
+import SecretField, { type Secret } from "../../../components/Inputs/SecretField";
 import AlertContext, { mkAlert } from "../../../stores/contexts/Alert";
 import * as ArrayUtils from "../../../util/ArrayUtils";
 import { Optional } from "../../../util/optional";
@@ -69,7 +69,6 @@ const DialogContent = observer(
     const { addAlert } = useContext(AlertContext);
     const { test } = useDataverseTestEndpoint();
     const { saveAppOptions, deleteAppOptions } = useIntegrationsEndpoint();
-    const unsavedKeyCount = useRef(0);
 
     /*
      * We take a copy of the current state for the user to edit in the UI. When
@@ -85,34 +84,38 @@ const DialogContent = observer(
 
     const [newConfig, setNewConfig] = useState<NewConfig | null>(null);
 
-    async function saveExistingConfig(config: ExistingConfig, index: number) {
+    async function saveExistingConfig(config: ExistingConfig) {
       try {
-        const newState = await saveAppOptions("DATAVERSE", Optional.present(config.optionsId), {
-          DATAVERSE_ALIAS: config.DATAVERSE_ALIAS,
-          DATAVERSE_URL: config.DATAVERSE_URL,
-          DATAVERSE_APIKEY: config.DATAVERSE_APIKEY,
+        const { state: newState, savedOptionsId } = await saveAppOptions(
+          "DATAVERSE",
+          Optional.present(config.optionsId),
+          {
+            DATAVERSE_ALIAS: config.DATAVERSE_ALIAS,
+            DATAVERSE_URL: config.DATAVERSE_URL,
+            DATAVERSE_APIKEY: config.DATAVERSE_APIKEY,
+          },
+        );
+        const newCreds = ArrayUtils.all(newState.credentials).orElseGet(() => {
+          throw new Error("Save completed but cannot show results.");
         });
+        const indexOfNewConfig = newCreds.findIndex((credential) => credential.optionsId === savedOptionsId);
+        const indexOfExistingConfig = copyOfState.credentials.findIndex(
+          (existingConfig) => existingConfig.optionsId === config.optionsId,
+        );
+        if (indexOfNewConfig === -1 || indexOfExistingConfig === -1) {
+          throw new Error("Save completed but cannot show results.");
+        }
         runInAction(() => {
           integrationState.credentials = newState.credentials;
-          ArrayUtils.all(newState.credentials)
-            // biome-ignore lint/suspicious/useIterableCallbackReturn: initial biome migration
-            .map((newCreds) => {
-              const indexOfNewConfig = newCreds.findIndex((c) => c.optionsId === config.optionsId);
-              if (indexOfNewConfig === -1) throw new Error("Save completed but cannot show results.");
-
-              copyOfState.credentials.splice(
-                index,
-                1,
-                observable({
-                  ...newCreds[indexOfNewConfig],
-                  _key: config._key,
-                  dirty: false,
-                }),
-              );
-            })
-            .orElseGet(() => {
-              throw new Error("Save completed but cannot show results.");
-            });
+          copyOfState.credentials.splice(
+            indexOfExistingConfig,
+            1,
+            observable({
+              ...newCreds[indexOfNewConfig],
+              _key: config._key,
+              dirty: false,
+            }),
+          );
         });
         addAlert(
           mkAlert({
@@ -134,33 +137,26 @@ const DialogContent = observer(
 
     async function saveNewConfig(config: NewConfig) {
       try {
-        const newState = await saveAppOptions("DATAVERSE", Optional.empty(), {
+        const { state: newState, savedOptionsId } = await saveAppOptions("DATAVERSE", Optional.empty(), {
           DATAVERSE_ALIAS: config.DATAVERSE_ALIAS,
           DATAVERSE_URL: config.DATAVERSE_URL,
           DATAVERSE_APIKEY: config.DATAVERSE_APIKEY,
         });
+        const newlySavedConfig = ArrayUtils.mapOptional((credential) => credential, newState.credentials).find(
+          ({ optionsId }) => optionsId === savedOptionsId,
+        );
+        if (!newlySavedConfig) {
+          throw new Error("Save completed but cannot show results.");
+        }
         runInAction(() => {
           integrationState.credentials = newState.credentials;
-          const optionIdsOfExistingConfigs = new Set(copyOfState.credentials.map(({ optionsId }) => optionsId));
-          try {
-            const newlySavedConfig = ArrayUtils.mapOptional((credential) => credential, newState.credentials).find(
-              ({ optionsId }) => !optionIdsOfExistingConfigs.has(optionsId),
-            );
-            copyOfState.credentials.push(
-              observable({
-                ...(newlySavedConfig ?? {
-                  ...config,
-                  DATAVERSE_APIKEY: secretAfterSave(config.DATAVERSE_APIKEY),
-                  _label: config.DATAVERSE_ALIAS,
-                  optionsId: "",
-                }),
-                _key: newlySavedConfig?.optionsId ?? `unsaved-${++unsavedKeyCount.current}`,
-                dirty: false,
-              }),
-            );
-          } catch {
-            throw new Error("Save completed but cannot show results.");
-          }
+          copyOfState.credentials.push(
+            observable({
+              ...newlySavedConfig,
+              _key: newlySavedConfig.optionsId,
+              dirty: false,
+            }),
+          );
         });
         setNewConfig(null);
         addAlert(
@@ -184,12 +180,12 @@ const DialogContent = observer(
     return (
       <Stack spacing={1} sx={{ mt: 1 }}>
         <Stack spacing={1}>
-          {observableConfigs.map((config, i) => (
+          {observableConfigs.map((config) => (
             <Card key={config._key} variant="outlined">
               <form
                 onSubmit={(event) => {
                   event.preventDefault();
-                  void saveExistingConfig(config, i);
+                  void saveExistingConfig(config);
                 }}
                 aria-label={t("integrations.dataverse.configuredLabel", { name: config.DATAVERSE_ALIAS })}
               >
@@ -245,9 +241,17 @@ const DialogContent = observer(
                         try {
                           await deleteAppOptions("DATAVERSE", config.optionsId);
                           runInAction(() => {
-                            const deletedIndex = observableConfigs.indexOf(config);
-                            observableConfigs.splice(deletedIndex, 1);
-                            integrationState.credentials.splice(deletedIndex, 1);
+                            const localIndex = observableConfigs.findIndex(
+                              (existingConfig) => existingConfig.optionsId === config.optionsId,
+                            );
+                            const sharedIndex = integrationState.credentials.findIndex((credential) =>
+                              credential.map(({ optionsId }) => optionsId === config.optionsId).orElse(false),
+                            );
+                            if (localIndex === -1 || sharedIndex === -1) {
+                              throw new Error("Delete completed but cannot show results.");
+                            }
+                            observableConfigs.splice(localIndex, 1);
+                            integrationState.credentials.splice(sharedIndex, 1);
                           });
                           addAlert(
                             mkAlert({

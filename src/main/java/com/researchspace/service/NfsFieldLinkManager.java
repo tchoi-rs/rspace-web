@@ -23,7 +23,7 @@ public interface NfsFieldLinkManager {
    * Linked documents of the item at {@code remotePath} of the filestore, oldest first. Asserts read
    * access to the filestore's filesystem, which on filesystems with per-user logins says nothing
    * about the item: there the caller must first check that the user's own login reaches it.
-   * Documents the user cannot read are owner-only placeholders (null id, oid and name).
+   * Documents the user cannot read are omitted without revealing their existence or owner.
    *
    * @throws jakarta.ws.rs.NotFoundException for an unknown filestore
    */

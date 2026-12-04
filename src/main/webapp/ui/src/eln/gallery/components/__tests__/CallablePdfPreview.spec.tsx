@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { worker } from "@/__tests__/browserMocks";
 import { galleryAppShellHandlers } from "@/__tests__/mocks/galleryMocks";
 import { expectNoAxeViolations } from "@/__tests__/pageObjects/accessibility";
+import { mountedPdfPageNumbers } from "../CallablePdfPreview";
 import {
   CallablePdfPreviewStory,
   CallablePdfPreviewWithCorruptedFile,
@@ -35,6 +36,38 @@ import { CallablePdfPreviewPage } from "./pageObjects/CallablePdfPreviewPage";
  * so MSW lets the fetch pass through to Vite (onUnhandledFrame: "bypass").
  */
 const pdfBytesCache = new Map<string, Promise<ArrayBuffer>>();
+let largePdfRequests = 0;
+
+/** Builds an ASCII-only PDF with enough blank pages to exercise page-window turnover. */
+function makeBlankPdf(pageCount: number): Uint8Array {
+  const contentObject = pageCount + 3;
+  const pageObjects = Array.from({ length: pageCount }, (_, index) => index + 3);
+  const objects = [
+    "1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n",
+    `2 0 obj\n<< /Type /Pages /Count ${pageCount} /Kids [${pageObjects
+      .map((objectNumber) => `${objectNumber} 0 R`)
+      .join(" ")}] >>\nendobj\n`,
+    ...pageObjects.map(
+      (objectNumber) =>
+        `${objectNumber} 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << >> /Contents ${contentObject} 0 R >>\nendobj\n`,
+    ),
+    `${contentObject} 0 obj\n<< /Length 0 >>\nstream\nendstream\nendobj\n`,
+  ];
+  let pdf = "%PDF-1.4\n";
+  const offsets = objects.map((object) => {
+    const offset = pdf.length;
+    pdf += object;
+    return offset;
+  });
+  const xrefOffset = pdf.length;
+  pdf += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
+  pdf += offsets.map((offset) => `${String(offset).padStart(10, "0")} 00000 n \n`).join("");
+  pdf += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xrefOffset}\n%%EOF\n`;
+  return new TextEncoder().encode(pdf);
+}
+
+const largePdf = makeBlankPdf(12);
+
 function loadSamplePdf(url: string): Promise<ArrayBuffer> {
   let bytes = pdfBytesCache.get(url);
   if (!bytes) {
@@ -58,10 +91,13 @@ const pdfHandlers = () => [
   http.get("/test-documents/sample.pdf", () => servePdf(singlePageSamplePdf)),
   http.get("/test-documents/single-page.pdf", () => servePdf(singlePageSamplePdf)),
   http.get("/test-documents/multi-page.pdf", () => servePdf(multiPageSamplePdf)),
-  // The "large PDF" test only asserts the document loads and its first page
-  // renders (not a page count), and the singular firstPage locator can't handle
-  // a multi-page doc, so serve the single-page sample here.
-  http.get("/test-documents/large-document.pdf", () => servePdf(singlePageSamplePdf)),
+  http.get("/test-documents/large-document.pdf", () => {
+    largePdfRequests += 1;
+    return new HttpResponse(largePdf.slice(), {
+      status: 200,
+      headers: { "Content-Type": "application/pdf", "Access-Control-Allow-Origin": "*" },
+    });
+  }),
   http.get("/test-documents/invalid.pdf", () => new HttpResponse("Not Found", { status: 404 })),
   // Deliberately not a valid PDF, to exercise pdf.js's load-error path.
   http.get(
@@ -80,6 +116,7 @@ const pdfHandlers = () => [
 const preview = new CallablePdfPreviewPage();
 
 beforeEach(() => {
+  largePdfRequests = 0;
   worker.use(...galleryAppShellHandlers(), ...pdfHandlers());
 });
 
@@ -265,13 +302,35 @@ describe("CallablePdfPreview", () => {
   });
 
   describe("Large PDF handling", () => {
-    test("Should handle large PDF files", async () => {
+    test("Computes a bounded five-page render window for large documents", () => {
+      expect(mountedPdfPageNumbers(1000, 500)).toEqual([498, 499, 500, 501, 502]);
+    });
+
+    test("turns over a bounded canvas window while scrolling a large document", async () => {
       render(<CallablePdfPreviewWithLargePdf />);
       await preview.clickOpenLargePdf();
       await expect.element(preview.dialog).toBeVisible();
       await preview.waitForDocument();
       await preview.waitForFirstPage();
-      await expect.element(preview.firstPage).toBeVisible();
+      await expect.element(preview.canvasForPage(1)).toBeVisible();
+      const firstCanvas = preview.canvasForPage(1).element();
+
+      expect(preview.renderedCanvasCount).toBeLessThanOrEqual(5);
+      expect(largePdfRequests).toBe(1);
+
+      await preview.scrollToPage(10);
+      await expect.element(preview.canvasForPage(10)).toBeVisible();
+
+      expect(preview.renderedPageNumbers).toContain(10);
+      expect(preview.renderedPageNumbers).not.toContain(1);
+      expect(preview.renderedCanvasCount).toBeLessThanOrEqual(5);
+      expect(firstCanvas).not.toBeInTheDocument();
+      expect(largePdfRequests).toBe(1);
+
+      await preview.clickClose();
+      await expect.element(preview.dialog).not.toBeInTheDocument();
+      expect(preview.renderedCanvasCount).toBe(0);
+      expect(largePdfRequests).toBe(1);
     });
   });
 

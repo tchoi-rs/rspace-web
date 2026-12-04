@@ -1,6 +1,7 @@
 package com.researchspace.service.inventory.impl;
 
 import com.researchspace.api.v1.model.ApiQuantityInfo;
+import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import lombok.AllArgsConstructor;
 import lombok.Data;
@@ -18,6 +19,7 @@ public class SubSampleApiPostConfig {
 
   /** The total number of new subsamples desired. */
   @Min(1)
+  @Max(100)
   private int numSubSamples;
 
   /** A quantity of each of the newly added subsamples. */
